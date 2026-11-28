@@ -23,7 +23,8 @@ type Mode =
   | "reordered"
   | "reversed"
   | "nested"
-  | "wrong-id";
+  | "wrong-id"
+  | "ignored";
 
 function reordered(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(reordered);
@@ -52,6 +53,10 @@ async function fixture(
     getWrapped?: boolean;
     schemaShape?: boolean;
     unknown?: boolean;
+    createSchema?: Schema;
+    updateSchema?: Schema;
+    updateMethod?: "PATCH" | "PUT";
+    acceptsUpdate?: (body: Record<string, unknown>) => boolean;
   } = {},
 ) {
   let mode: Mode = "correct";
@@ -67,8 +72,12 @@ async function fixture(
         updated = false;
         return Response.json(wrap(record, options.postWrapped), { status: 201 });
       }
-      if (request.method === "PATCH") {
-        Object.assign(record, await request.json());
+      if (request.method === "PATCH" || request.method === "PUT") {
+        const body = (await request.json()) as Record<string, unknown>;
+        if (options.acceptsUpdate && !options.acceptsUpdate(body)) {
+          return Response.json({ error: "invalid update" }, { status: 400 });
+        }
+        if (mode !== "ignored") Object.assign(record, body);
         updated = true;
         return Response.json(record);
       }
@@ -113,7 +122,9 @@ async function fixture(
         paths: {
           "/records": {
             post: {
-              requestBody: { content: { "application/json": { schema: object } } },
+              requestBody: {
+                content: { "application/json": { schema: options.createSchema ?? object } },
+              },
               responses: { "201": response(options.postWrapped) },
             },
           },
@@ -125,8 +136,10 @@ async function fixture(
                   : response(options.getWrapped),
               },
             },
-            patch: {
-              requestBody: { content: { "application/json": { schema: object } } },
+            [(options.updateMethod ?? "PATCH").toLowerCase()]: {
+              requestBody: {
+                content: { "application/json": { schema: options.updateSchema ?? object } },
+              },
               responses: { "200": { description: "ok" } },
             },
           },
@@ -166,6 +179,152 @@ async function fixture(
     throw error;
   }
 }
+
+describe("review: schema-valid updates and existing differences", () => {
+  const object = (field: Schema, extra: Schema = {}) => ({
+    type: "object",
+    required: ["value"],
+    properties: { value: field },
+    ...extra,
+  });
+
+  for (const method of ["PATCH", "PUT"] as const) {
+    test(`${method}: whole-schema constraints veto the first mutation`, async () => {
+      const forbidden = "gen-value-x1";
+      const f = await fixture(
+        `whole-update-${method}`,
+        { type: "string" },
+        {
+          updateMethod: method,
+          updateSchema: object(
+            { type: "string" },
+            {
+              not: { properties: { value: { const: forbidden } }, required: ["value"] },
+            },
+          ),
+          acceptsUpdate: (body) => typeof body.value === "string" && body.value !== forbidden,
+        },
+      );
+      try {
+        expect(f.generated.flowCount).toBe(1);
+        expect(f.text).toContain("read-after-update");
+        expect(f.text).not.toContain(JSON.stringify(forbidden));
+        expect(f.text).toContain('"value":"gen-value-x2"');
+        expect((await f.run("correct")).totals).toMatchObject({ pass: 4, fail: 0 });
+        expect((await f.run("ignored")).results.map((r) => r.status)).toEqual([
+          "pass",
+          "pass",
+          "pass",
+          "fail",
+        ]);
+      } finally {
+        f.stop();
+      }
+    });
+
+    test(`${method}: an already-different const is read back`, async () => {
+      const f = await fixture(
+        `const-update-${method}`,
+        { type: "string" },
+        {
+          updateMethod: method,
+          createSchema: object({ type: "string", const: "old" }),
+          updateSchema: object({ type: "string", const: "new" }),
+          acceptsUpdate: (body) => body.value === "new",
+        },
+      );
+      try {
+        expect(f.generated.flowCount).toBe(1);
+        expect(f.text).toContain('return equal(j.value, "new")');
+        expect((await f.run("correct")).totals).toMatchObject({ pass: 4, fail: 0 });
+        expect((await f.run("ignored")).results.map((r) => r.status)).toEqual([
+          "pass",
+          "pass",
+          "pass",
+          "fail",
+        ]);
+      } finally {
+        f.stop();
+      }
+    });
+  }
+
+  test("a newly introduced field earns persistence verification", async () => {
+    const f = await fixture(
+      "new-update-field",
+      { type: "string" },
+      {
+        createSchema: { type: "object", properties: {} },
+        updateSchema: object({ const: "new" }),
+      },
+    );
+    try {
+      expect(f.text).toContain('return equal(j.value, "new")');
+      expect((await f.run("correct")).totals).toMatchObject({ pass: 4, fail: 0 });
+      expect((await f.run("ignored")).totals.fail).toBe(1);
+    } finally {
+      f.stop();
+    }
+  });
+
+  test("PATCH preserves required names absent from properties, including allOf", async () => {
+    const f = await fixture(
+      "undeclared-required",
+      { type: "string" },
+      {
+        updateSchema: {
+          allOf: [object({ type: "string" }), { required: ["undeclared"] }],
+        },
+        acceptsUpdate: (body) =>
+          Object.hasOwn(body, "undeclared") && typeof body.value === "string",
+      },
+    );
+    try {
+      expect(f.generated.flowCount).toBe(1);
+      expect(f.text).toContain('"undeclared":');
+      expect((await f.run("correct")).totals).toMatchObject({ pass: 4, fail: 0 });
+    } finally {
+      f.stop();
+    }
+  });
+
+  for (const [name, schema] of [
+    ["contradictory", object({ type: "string" }, { not: {} })],
+    ["unknown", object({ type: "string" }, { unevaluatedProperties: false })],
+    [
+      "forbidden-required",
+      object(
+        { type: "string" },
+        {
+          required: ["value", "undeclared"],
+          additionalProperties: false,
+        },
+      ),
+    ],
+  ] as const) {
+    test(`${name} updates are skipped and disclosed in the manifest`, async () => {
+      const f = await fixture(
+        `unproven-update-${name}`,
+        { type: "string" },
+        {
+          updateSchema: schema,
+        },
+      );
+      try {
+        expect(f.generated.flowCount).toBe(0);
+        expect(f.generated.flowSkipped).toBe(1);
+        expect(f.notes.join("\n")).toContain("cannot prove a schema-valid update body");
+        const manifest = await Bun.file(required(f.generated.manifestPath)).json();
+        expect(manifest.skipped).toContainEqual({
+          operation: "/records",
+          reason: "cannot prove a schema-valid update body; CRUD flow omitted",
+        });
+      } finally {
+        f.stop();
+      }
+    });
+  }
+});
 
 describe("review: structural JSON persistence through the real pipeline runner", () => {
   const fields: [string, Schema][] = [

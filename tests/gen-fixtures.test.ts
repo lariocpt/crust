@@ -796,10 +796,10 @@ export function resolvePath(ctx, template) {
     expect(result.flowCount).toBe(1);
     const pipes = await Bun.file(required(result.flowFile)).text();
     // PUT carries the FULL schema-valid body from the PUT op's own schema
-    // (both required fields), not the POST's one-field base body — and one of
-    // them is perturbed, so the step actually changes the resource.
+    // (both required fields), not the POST's one-field base body. Adding color
+    // already changes the resource; no extra name perturbation is necessary.
     expect(pipes).toContain(
-      '{"name":"gen-value-x1","color":"gen-value-x"} | PUT $GEN_URL_API_GADGETS/$GEN_ID_API_GADGETS -H "$GEN_AUTH_HEADER" | expect 200',
+      '{"name":"gen-value-x","color":"gen-value-x"} | PUT $GEN_URL_API_GADGETS/$GEN_ID_API_GADGETS -H "$GEN_AUTH_HEADER" | expect 200',
     );
     // The create step still uses the POST schema (name only).
     expect(pipes).toContain('{"name":"gen-value-x"} | POST $GEN_URL_API_GADGETS');

@@ -2467,7 +2467,15 @@ function deriveFlows(
       }
     }
 
-    flows.push({ template, post, itemOps, idPath, envName: "", bodyOverride: override?.body });
+    const flow = { template, post, itemOps, idPath, envName: "", bodyOverride: override?.body };
+    if ((itemOps.patch || itemOps.put) && !planFlowUpdate(flow)) {
+      skipped.push({
+        template,
+        reason: "cannot prove a schema-valid update body; CRUD flow omitted",
+      });
+      continue;
+    }
+    flows.push(flow);
   }
 
   flows.sort((a, b) => (a.template < b.template ? -1 : 1));
@@ -2518,6 +2526,57 @@ function accessExpr(root: string, path: string[]): string {
   return out;
 }
 
+/** A success-path update must satisfy the whole schema, not just the mutated property. */
+function planFlowUpdate(f: FlowPlan): {
+  body: Record<string, unknown>;
+  changed: { field: string; value: unknown } | null;
+} | null {
+  const update = f.itemOps.patch ?? f.itemOps.put;
+  if (!update) return null;
+  const createSchema = f.post.requestBody?.content?.["application/json"]?.schema;
+  const updateSchema = update.requestBody?.content?.["application/json"]?.schema ?? createSchema;
+  if (!createSchema || !updateSchema) return null;
+  const base = { ...baseBody(createSchema), ...f.bodyOverride };
+  const composed = composedObject(updateSchema);
+  const props =
+    Object.keys(composed.properties).length > 0
+      ? composed.properties
+      : composedObject(createSchema).properties;
+  let body: Record<string, unknown>;
+  if (f.itemOps.patch) {
+    const keys = composed.required.length > 0 ? composed.required : Object.keys(props).slice(0, 1);
+    body = Object.fromEntries(
+      keys.map((k) => [k, validValue(Object.hasOwn(props, k) ? props[k] : undefined, k)]),
+    );
+  } else {
+    body = baseBody(updateSchema);
+  }
+  const difference = (candidate: Record<string, unknown>) => {
+    const keys = Object.keys(candidate).filter(
+      (k) => !Object.hasOwn(base, k) || !deepEqual(candidate[k], base[k]),
+    );
+    // Prefer a change the GET actually exposes, so an unobservable first field cannot hide it.
+    const field = keys.find((k) => f.itemOps.get && fieldPathFor(f.itemOps.get, k)) ?? keys[0];
+    return field === undefined ? null : { field, value: candidate[field] };
+  };
+  if (provenValid(body, updateSchema)) {
+    const changed = difference(body);
+    if (changed) return { body, changed };
+  }
+  for (const k of Object.keys(body)) {
+    for (let i = 1; i <= 8; i++) {
+      const alt = distinctVariant(body[k], i, Object.hasOwn(props, k) ? props[k] : undefined);
+      if (alt === undefined) continue;
+      const candidate = { ...body, [k]: alt };
+      if (!provenValid(candidate, updateSchema)) continue;
+      const changed = difference(candidate);
+      if (changed) return { body: candidate, changed };
+    }
+  }
+  // A fixed-value update can still test acknowledgement, but must not claim persistence coverage.
+  return provenValid(body, updateSchema) ? { body, changed: null } : null;
+}
+
 function emitFlow(f: FlowPlan): string {
   const T = f.envName;
   const url = `$GEN_URL_${T}`;
@@ -2557,46 +2616,12 @@ function emitFlow(f: FlowPlan): string {
     steps.push("update");
     const verb = f.itemOps.patch ? "PATCH" : "PUT";
     const s = lowest2xx(update) ?? 200;
-    const updateSchema = update.requestBody?.content?.["application/json"]?.schema;
-    // Composed (an update schema can declare its properties only inside an `allOf` branch), while
-    // keeping the original rule: an update schema with nothing of its own still borrows the POST's.
-    const composedUpdate = updateSchema ? composedObject(updateSchema) : null;
-    const props =
-      composedUpdate && Object.keys(composedUpdate.properties).length > 0
-        ? composedUpdate.properties
-        : composedObject(bodySchema).properties;
-    let body: Record<string, unknown>;
-    if (verb === "PATCH") {
-      // A PATCH that declares `required` has to carry them. Emitting one field of a two-required
-      // schema is a body its OWN request schema rejects, so the step 400s against a correct
-      // server for a reason no spec states. With no `required` declared, the partial-update rule
-      // stands: one field, perturbed.
-      const req = (composedUpdate?.required ?? []).filter((k) => k in props);
-      if (req.length > 0) {
-        body = {};
-        for (const k of req) body[k] = validValue(props[k], k);
-      } else {
-        const firstKey = Object.keys(props)[0];
-        body = firstKey ? { [firstKey]: validValue(props[firstKey], firstKey) } : {};
-      }
-    } else {
-      // PUT is full-replace: a single-field body 400s on any op with other
-      // required fields — send a full schema-valid body from the update op's
-      // own request schema (falling back to the POST's).
-      body = baseBody(updateSchema ?? bodySchema);
-    }
-    // An update that changes nothing proves nothing. The value came from the same deterministic
-    // sampler over the same field as the create body, so for the common `$ref`-shared schema it was
-    // byte-identical — the step only showed the endpoint accepts a body. Perturb one field the
-    // schema admits a second value for, and keep it so the read-back can check it landed.
-    for (const k of Object.keys(body)) {
-      if (!(k in base) || !deepEqual(body[k], base[k])) continue;
-      const alt = distinctVariant(base[k], 1, props[k]);
-      if (alt !== undefined) {
-        body[k] = alt;
-        changed = { field: k, value: alt };
-        break;
-      }
+    const planned = planFlowUpdate(f);
+    if (!planned) throw new Error(`gen flows: unproven update for ${f.template}`);
+    const body = planned.body;
+    changed = planned.changed;
+    if (!changed) {
+      notes.push("# update: no changed value was proven; persistence is not asserted.");
     }
     lines.push(`${JSON.stringify(body)} | ${verb} ${itemUrl} ${H} | expect ${s}`);
     // Status alone says the server acknowledged the PATCH; it says nothing about the value being
