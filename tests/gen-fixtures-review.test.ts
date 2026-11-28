@@ -4,6 +4,93 @@ import { prove, provenValid } from "../src/genFixtures/proof";
 import { divExact, isMultipleOf, numericBounds } from "../src/mockServer/schemaNumbers";
 import { validateSchema } from "../src/mockServer/validateRequest";
 
+describe("review: JSON proof semantics", () => {
+  test("string lengths count code points at root and nested positions", () => {
+    for (const [value, length] of [
+      ["😀", 1],
+      ["a😀", 2],
+      ["é", 2],
+    ] as const) {
+      const exact = { type: "string", minLength: length, maxLength: length };
+      expect(provenValid(value, exact)).toBe(true);
+      expect(provenValid({ value }, { properties: { value: exact } })).toBe(true);
+      expect(prove(value, { minLength: length + 1 }).violations).toContainEqual({
+        pointer: "",
+        rule: "minLength",
+      });
+      expect(prove(value, { maxLength: length - 1 }).violations).toContainEqual({
+        pointer: "",
+        rule: "maxLength",
+      });
+      expect(provenValid(value, { not: exact })).toBe(false);
+    }
+  });
+
+  test("enum equality is structural, including inside not and arrays", () => {
+    const value = { b: [2, { y: 4, x: 3 }], a: 1 };
+    const schema = { enum: [{ a: 1, b: [2, { x: 3, y: 4 }] }] };
+    expect(provenValid(value, schema)).toBe(true);
+    expect(prove(value, { not: schema }).violations).toContainEqual({ pointer: "", rule: "not" });
+    expect(provenValid([value], { items: schema })).toBe(true);
+    expect(provenValid({ ...value, a: 2 }, schema)).toBe(false);
+    expect(provenValid([2, 1], { enum: [[1, 2]] })).toBe(false);
+    expect(provenValid(null, { enum: [] })).toBe(false);
+  });
+
+  test("patternProperties uses Unicode first and preserves legacy escape fallback", () => {
+    const schema = {
+      type: "object",
+      patternProperties: { "^\\p{L}+$": { type: "integer" } },
+      additionalProperties: false,
+    };
+    expect(provenValid({ é: 1 }, schema)).toBe(true);
+    expect(prove({ é: "wrong" }, schema).violations).toContainEqual({
+      pointer: "/é",
+      rule: "type",
+    });
+    expect(provenValid({ é: "wrong" }, { patternProperties: schema.patternProperties })).toBe(
+      false,
+    );
+    expect(
+      provenValid(
+        { ":": 1 },
+        {
+          patternProperties: { "^\\:$": { type: "integer" } },
+          additionalProperties: false,
+        },
+      ),
+    ).toBe(true);
+    expect(prove({ x: 1 }, { patternProperties: { "[": {} } }).incomplete).toBe(true);
+  });
+
+  test("only own JSON members satisfy required/dependentRequired or claim properties", () => {
+    const dependency = { dependentRequired: { x: ["constructor"] } };
+    expect(prove({ x: 1 }, dependency)).toEqual({
+      violations: [{ pointer: "", rule: "dependentRequired" }],
+      incomplete: false,
+    });
+    expect(provenValid({ x: 1, constructor: 2 }, dependency)).toBe(true);
+    expect(provenValid({}, { dependentRequired: { constructor: ["x"] } })).toBe(true);
+    expect(prove({}, { required: ["toString"] }).violations).toContainEqual({
+      pointer: "/toString",
+      rule: "required",
+    });
+    expect(prove({ constructor: 1 }, { properties: {}, additionalProperties: false })).toEqual({
+      violations: [{ pointer: "/constructor", rule: "additionalProperties" }],
+      incomplete: false,
+    });
+    expect(
+      provenValid(
+        { constructor: 1 },
+        {
+          properties: { constructor: { type: "integer" } },
+          additionalProperties: false,
+        },
+      ),
+    ).toBe(true);
+  });
+});
+
 describe("review: bounded multipleOf arithmetic", () => {
   test("large fractional quotients never become integral through relative tolerance", () => {
     for (const value of [1_000_000_000.25, -1_000_000_000.25, 1_000_000_000.5]) {

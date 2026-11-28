@@ -120,16 +120,20 @@ export function deepEqual(a: unknown, b: unknown): boolean {
   if (isObj(a) && isObj(b)) {
     const ka = Object.keys(a);
     const kb = Object.keys(b);
-    return ka.length === kb.length && ka.every((k) => k in b && deepEqual(a[k], b[k]));
+    return ka.length === kb.length && ka.every((k) => Object.hasOwn(b, k) && deepEqual(a[k], b[k]));
   }
   return false;
 }
 
 function compile(pattern: string): RegExp | null {
   try {
-    return new RegExp(pattern);
+    return new RegExp(pattern, "u");
   } catch {
-    return null;
+    try {
+      return new RegExp(pattern);
+    } catch {
+      return null;
+    }
   }
 }
 
@@ -187,6 +191,10 @@ function walk(out: Proof, value: unknown, schema: unknown, pointer: string, dept
   // otherwise nested arrays and branch verdicts would still inherit that false rejection.
   const local = {
     ...schema,
+    enum: undefined,
+    minLength: undefined,
+    maxLength: undefined,
+    required: undefined,
     items: undefined,
     properties: undefined,
     allOf: undefined,
@@ -198,6 +206,20 @@ function walk(out: Proof, value: unknown, schema: unknown, pointer: string, dept
   }
 
   if ("const" in schema && !deepEqual(value, schema.const)) push(out, pointer, "const");
+
+  // JSON equality ignores object member order; string lengths count code points, not UTF-16 units.
+  if (Array.isArray(schema.enum) && !schema.enum.some((member) => deepEqual(value, member))) {
+    push(out, pointer, "enum");
+  }
+  if (typeof value === "string") {
+    const length = [...value].length;
+    if (typeof schema.minLength === "number" && length < schema.minLength) {
+      push(out, pointer, "minLength");
+    }
+    if (typeof schema.maxLength === "number" && length > schema.maxLength) {
+      push(out, pointer, "maxLength");
+    }
+  }
 
   if (typeof schema.format === "string" && !KNOWN_FORMATS.has(schema.format)) {
     mark(out, `the format '${schema.format}' is not judged by the proof layer`);
@@ -253,6 +275,13 @@ function walk(out: Proof, value: unknown, schema: unknown, pointer: string, dept
 
   if (isObj(value)) {
     const keys = Object.keys(value);
+    if (Array.isArray(schema.required)) {
+      for (const key of schema.required) {
+        if (typeof key === "string" && !Object.hasOwn(value, key)) {
+          push(out, `${pointer}/${key}`, "required");
+        }
+      }
+    }
     if (typeof schema.minProperties === "number" && keys.length < schema.minProperties) {
       push(out, pointer, "minProperties");
     }
@@ -261,7 +290,7 @@ function walk(out: Proof, value: unknown, schema: unknown, pointer: string, dept
     }
     const props = isObj(schema.properties) ? (schema.properties as Record<string, unknown>) : {};
     for (const k of keys) {
-      if (k in props) walk(out, value[k], props[k], `${pointer}/${k}`, depth + 1);
+      if (Object.hasOwn(props, k)) walk(out, value[k], props[k], `${pointer}/${k}`, depth + 1);
     }
 
     const patProps = isObj(schema.patternProperties)
@@ -291,7 +320,7 @@ function walk(out: Proof, value: unknown, schema: unknown, pointer: string, dept
 
     if ("additionalProperties" in schema) {
       const ap = schema.additionalProperties;
-      const extra = keys.filter((k) => !(k in props) && !claimed.has(k));
+      const extra = keys.filter((k) => !Object.hasOwn(props, k) && !claimed.has(k));
       // Composed nodes stay exempt, exactly as the mock's strict mode exempts them: a node that
       // says `additionalProperties: false` while its properties arrive from an `allOf` branch is
       // self-contradictory under JSON Schema (the keyword only sees properties in its OWN schema
@@ -317,9 +346,11 @@ function walk(out: Proof, value: unknown, schema: unknown, pointer: string, dept
 
     if (isObj(schema.dependentRequired)) {
       for (const [k, deps] of Object.entries(schema.dependentRequired)) {
-        if (!(k in value) || !Array.isArray(deps)) continue;
+        if (!Object.hasOwn(value, k) || !Array.isArray(deps)) continue;
         for (const d of deps) {
-          if (typeof d === "string" && !(d in value)) push(out, pointer, "dependentRequired");
+          if (typeof d === "string" && !Object.hasOwn(value, d)) {
+            push(out, pointer, "dependentRequired");
+          }
         }
       }
     }
