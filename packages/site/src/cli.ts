@@ -171,12 +171,20 @@ async function runDevWrapper(configFile: string | undefined): Promise<number> {
     process.on("SIGTERM", onTerm);
     let child: Bun.Subprocess;
     try {
-      child = Bun.spawn(["bun", script, ...args], {
-        env: { ...process.env, [WORKER_ENV]: "1" },
-        stdin: "inherit",
-        stdout: "inherit",
-        stderr: "inherit",
-      });
+      child = Bun.spawn(
+        [
+          process.execPath,
+          ...(process.env.CRUST_SITE_NO_INSTALL === "1" ? ["--no-install"] : []),
+          script,
+          ...args,
+        ],
+        {
+          env: { ...process.env, [WORKER_ENV]: "1" },
+          stdin: "inherit",
+          stdout: "inherit",
+          stderr: "inherit",
+        },
+      );
     } catch (e) {
       process.off("SIGINT", onInt);
       process.off("SIGTERM", onTerm);

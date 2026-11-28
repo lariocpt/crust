@@ -14,6 +14,25 @@
         "typescript": "^5.6.0",
       },
     },
+    "packages/crust-bun": {
+      "name": "@lariocpt/crust-bun",
+      "version": "0.4.2",
+      "bin": {
+        "crust": "./dist/crust.js",
+      },
+      "peerDependencies": {
+        "@crust/site": "^0.4.2",
+        "mongodb": "^7.9.0",
+      },
+      "optionalPeers": [
+        "@crust/site",
+        "mongodb",
+      ],
+    },
+    "packages/crust-loaded": {
+      "name": "@lariocpt/crust-loaded-build",
+      "version": "0.4.2",
+    },
     "packages/site": {
       "name": "@crust/site",
       "version": "0.4.2",
@@ -49,6 +68,10 @@
     "@biomejs/cli-win32-x64": ["@biomejs/cli-win32-x64@2.5.7", "", { "os": "win32", "cpu": "x64" }, "sha512-V+0wu/nrj2S+MhP4EQ0uHNolP0IALEsz45pg0WoKkHfDeh0+ItHwP/p7bX5RPoMOl9NkpHYWdYPhIcy2mACHvQ=="],
 
     "@crust/site": ["@crust/site@workspace:packages/site"],
+
+    "@lariocpt/crust-bun": ["@lariocpt/crust-bun@workspace:packages/crust-bun"],
+
+    "@lariocpt/crust-loaded-build": ["@lariocpt/crust-loaded-build@workspace:packages/crust-loaded"],
 
     "@mongodb-js/saslprep": ["@mongodb-js/saslprep@1.6.3", "", { "dependencies": { "sparse-bitfield": "^3.0.3" } }, "sha512-aHGFvT95c82CoQ7hb6qXpz8Hcc5PJb3ZtQ+P01QDBbyQday0mjcrJPeNJOHCgWe0pGX0zKmKP+1mWi/I/BCX9Q=="],
 

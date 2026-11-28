@@ -43,14 +43,15 @@ husky + lint-staged.
    A new stage keyword must not shadow a real binary — `lines` is free, `split`
    would have shadowed `/usr/bin/split`.
 
-Corollary for docs: `crust --check '<line>'` parses without running (no I/O, no
-spawn), which is how `tests/docs-lint.test.ts` and the website's CI validate
-every example. If you change the grammar, those go red before users do.
+Corollary for docs: `crust --check '<line>'` parses without executing the
+supplied stages; shell syntax validation may spawn `sh -n`. It does not prove
+runtime dependencies or build success. `tests/docs-lint.test.ts` and the
+website's CI use it to validate examples before users do.
 
 ## Hard constraints
 
-- **The shipped artifact is a compiled Bun binary** (`bun build --compile`),
-  and the crust bundle itself stays zero-dependency. USER files (fixtures,
+- **The standalone artifact is a compiled Bun binary** (`bun build --compile`),
+  and every clean crust distribution stays zero-dependency. USER files (fixtures,
   `init.ts`) are dynamically imported from disk, so their own imports resolve
   from their own location — but **a compiled binary cannot resolve bare npm
   specifiers from files outside the bundle** (measured 2026-11-12, Bun
@@ -59,9 +60,9 @@ every example. If you change the grammar, those go red before users do.
   absolute-path imports fail the same way). The older G13 note here claimed
   third-party npm worked under the binary via a fixture's `import leftPad
   from "left-pad"` — that does not reproduce for packages with dependencies
-  (a dep-free package may still resolve; do not rely on it). Consequence:
-  anything that needs third-party npm at runtime must be **statically bundled
-  at build time** — which is exactly what the mongo variant is. Keep the
+  (a dep-free package may still resolve; do not rely on it). Consequence for
+  compiled distributions: third-party npm needed at runtime must be
+  **statically bundled at build time** — exactly what the mongo variant is. Keep the
   clean bundle clean, and never document a resolution behavior you
   haven't run through the binary.
 - **Two binaries ship per platform**: the clean entry is `src/index.ts`; the
@@ -74,6 +75,31 @@ every example. If you change the grammar, those go red before users do.
   `import.meta.url` lies in compiled mode (reports the source path), the
   reliable compiled-detection signal is `process.argv[1]` containing
   `$bunfs`.
+- **Bun-native is a separate distribution, not a third binary.**
+  `@lariocpt/crust-bun` (`packages/crust-bun`) bundles `src/index-bun.ts` as ESM
+  for an installed Bun >= 1.4 on Linux/macOS. `bun run build:bun` stages the
+  publishable package in `out/crust-bun`; never publish the workspace template.
+  No runtime dependencies, downloader, or postinstall hooks. User modules can
+  resolve their own transitive dependencies through ordinary Bun; native
+  `mongo` accepts an installed project driver, never an implicit cache install.
+  All distributions provide the same `crust` command and share MCP and embedded
+  skills. Keep the installed-tarball tests in `tests/bun-distribution.test.ts`
+  green, not just source-mode tests. Release publishing stamps both bundle and
+  manifest from the tag/commit; the existing binary packages stay unchanged.
+- **Loaded is a self-contained directory/archive, not a compiled site binary.**
+  `packages/crust-loaded` ships private pinned Bun 1.4.4, `src/index-loaded.ts`,
+  site and MongoDB driver dependency trees. It does not include a database.
+  The direct archive needs no system Node/npm/Bun; the npm wrapper needs
+  Node/npm at installation only and never downloads at runtime. Verify a new
+  immutable version before switching; never overlay a running installation.
+- **Native/loaded site selection is config-project-owned.** A compatible
+  installed project/workspace site wins, including hoisted installs. A declared
+  missing, broken or incompatible package is a hard error, never fallback.
+  Only loaded falls back when no project selection exists. `src/siteRuntime.ts`
+  uses an isolated child and a narrow API bridge; do not expose its whole
+  dependency tree, weaken the private HTML brand, or use runtime resolver
+  plugins (Bun 1.4.4 does not invoke their onResolve hooks). Pin local site
+  for editor types. Managed children keep the active runtime, not PATH Bun.
 - Keep the fixture runner semantics backward compatible: 0-arg functions
   resolve, 1-arg functions in `input` receive the setup context, 1+-arg
   functions in `output` are matchers `(actual, ctx)`, async matchers are
@@ -102,6 +128,16 @@ Both planes ship the SAME invariant: the binary must be published BEFORE the
 npm launcher, because the launcher is ~4KB and resolves its ~90MB binary from
 whatever the binary channel published. Publishing npm first ships a package
 that cannot install itself.
+
+Loaded archives must also be available and checksum-verified before their
+wrappers; publish `@crust/site` before dependent editions. Both pipelines
+require `utils/release-readiness.ts`: an exact clean approved website commit,
+successful website build/example/link gates (SKIPPED is failure), and reviewed
+hashed Bun redistribution license/source-provision materials. Public builds
+require pinned website/materials repository inputs; LAN builds require
+`CRUST_WEBSITE_DIR`, `CRUST_WEBSITE_COMMIT` and
+`CRUST_BUN_REDISTRIBUTION_DIR`. See `docs/INTERNAL.md`. Missing external inputs
+block publication; synthetic test materials are not legal approval.
 
 - **Public** — `.github/workflows/release.yml`, triggered by pushing a `v*`
   tag. Builds linux/darwin × x64/arm64, uploads them plus `SHA256SUMS` to the
@@ -166,7 +202,7 @@ Quick facts about `packages/site`: workspace member of the root `package.json`
 (`packages/*`), own `package.json` and semver, deps are **`markdown-it` +
 `yaml` only**, `engines.bun >= 1.4`, and its tests run inside the root
 `bun test` — no separate command needed. It ships as a plain npm package run
-under Bun (`bunx @crust/site`); the crust binary carries only the `site`
-redirect stub — see `docs/INTERNAL.md` for why there is no third binary
-variant.
+under Bun (`bunx @crust/site`). Compiled core/mongo retain the redirect;
+native and loaded execute through the strict site adapter. There is no third
+compiled site variant — see `docs/INTERNAL.md` for packaging and release gates.
 

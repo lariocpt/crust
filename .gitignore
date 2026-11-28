@@ -21,3 +21,5 @@ bin/crust-bin
 npm/install-manifest.json
 # Release build output (release.yml, Jenkinsfile).
 out/
+# Kavia RLE/shell spill artifacts (auto-generated)
+temp-attachments/.rle-spill/

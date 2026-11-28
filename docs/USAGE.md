@@ -37,7 +37,7 @@ Mock it, test it, load it, tail it: the whole test stack baked into one binary. 
 
 ## Install
 
-Either channel resolves the same prebuilt binary and verifies its published
+The standalone channels resolve the same prebuilt binary and verify its published
 sha256 before it is ever executable:
 
 ```bash
@@ -61,6 +61,64 @@ loudly and names the variant to install; nothing else differs.
 Prebuilt binaries cover linux and macOS on x64 and arm64; on anything else,
 build from source with `scripts/install-from-source.sh`. (Internal LAN
 channels are documented in [docs/INTERNAL.md](INTERNAL.md).)
+
+### Bun-native package
+
+If **Bun >= 1.4** is already installed on Linux or macOS, use the JavaScript
+distribution instead of downloading an executable with an embedded runtime:
+
+```bash
+bun add -g @lariocpt/crust-bun
+crust --version
+crust -c 'range(1,3) | (n => n * 10)'
+```
+
+For a project-local installation: `bun add -d @lariocpt/crust-bun`, then
+`bunx --bun --package @lariocpt/crust-bun crust --help`.
+The package has no runtime dependencies, downloader, or postinstall hook.
+`bun` must remain on `PATH`; updating it updates crust's runtime too.
+`crust --build-info` reports that running Bun version, with the release's
+stamped source version and commit.
+
+The CLI, MCP server (`crust mcp`), and embedded agent skills are shared with
+the clean binary. Install skills explicitly with `crust skills install --all`
+or `--select crust-cli,crust-mcp`; there is no install-time prompt.
+User fixtures and `init.ts` resolve their own installed packages, including
+transitive dependencies. To use `mongo`, install its optional driver in your
+project with `bun add mongodb`; a missing installed driver fails loudly.
+To enable `crust site build|dev`, install its optional project peer with
+`bun add -d @crust/site`. Native uses the compatible package belonging to
+the config's project/workspace, including supported hoisted installations.
+Missing, broken or incompatible project dependencies fail without installing.
+
+The Bun-native, clean-binary, and mongo-binary packages all install the same
+`crust` command: **choose one for a global installation**. Installing
+`@lariocpt/crust` using Bun still installs the original binary launcher;
+select `@lariocpt/crust-bun` explicitly. This distribution still delegates
+shell stages to `sh` and does not add Windows support.
+
+### Loaded package and archive
+
+`@lariocpt/crust-loaded` includes a private pinned Bun, native CLI,
+`@crust/site`, MongoDB driver and their runtime dependency trees. MongoDB
+itself is not included. Keep the complete platform directory together and
+run `bin/crust`; direct archives require no system Bun, Node or npm.
+Verify the archive against the release's SHA256SUMS before extracting.
+
+`npm i -g @lariocpt/crust-loaded` installs a thin wrapper that verifies and
+extracts that same archive at installation only. npm/Node is needed for
+installation, not runtime. Disabled install scripts require the explicit
+installer command reported by the wrapper; first use never downloads.
+Choose one global `crust` provider across core, native, loaded and legacy
+mongo. Compiled core embeds Bun, not a Node-native runtime.
+
+Loaded does not change global Bun or PATH. Its managed site workers and MCP
+children use its private runtime. Runtime commands never install packages;
+user fixture/config dependencies remain project-owned. For updates, install
+and verify a new immutable version directory before switching your link.
+Do not overlay a running installation. Updating global Bun does not patch
+loaded: update loaded itself for runtime/dependency security fixes.
+See [the loaded README](../packages/crust-loaded/README.md).
 
 Then launch `crust` for the REPL — or skip straight to
 [one-liners and scripts](#one-liners-scripts-and-stdin) and call it from bash/zsh/fish; crust is
@@ -993,7 +1051,7 @@ mock-server <spec> [-p N]       # serve an OpenAPI spec
 verify-web-links <url|sitemap>  # crawl a site for broken links, anchors, meta
 logs <source>                   # interactive log search over a held stream
 skills <list|install>           # install the embedded agent skills
-site <build|dev> [configFile]   # redirect — the generator ships as the @crust/site package (bunx @crust/site build)
+site <build|dev> [configFile]   # native/loaded execute; compiled core/mongo redirect to @crust/site
 ```
 
 Builtins run in-process. They dispatch when the first token matches a tool
@@ -1320,7 +1378,7 @@ The TS-test ecosystem owns the name `expect`. Crust exports the API name as `exp
 | `mock-server <spec> [-p N] [-b addr] [--stateful] [--state <path\|url>] [--seed <file>] [--validate] [--strict] [--proxy <upstream> [--proxy-timeout ms] [--report path]]` | Boots a `Bun.serve` instance that mocks every operation in an OpenAPI 3.x spec; `--stateful` adds a CRUD layer, `--state` persists it to sqlite/postgres, `--seed` inserts boot data, `--validate` rejects spec-violating requests with 422, `--strict` also enforces literal `additionalProperties: false`, `--proxy` turns it into a validation proxy in front of a real upstream. See [mock-server](#mock-server). |
 | `verify-web-links <url\|sitemap> [-c N] [-t ms] [--fixtures g] [--exclude s]` | Crawls a site from its sitemap (or auto-discovers one from a base URL), verifying every link, anchor and redirect, and diffs Open Graph/meta tags against fixtures. See [verify-web-links](#verify-web-links). |
 | `skills <list\|install> [-g] [-f] [--all] [--select a,b]` | Claude agent skills shipped in the binary. `install` on a terminal asks which ones per scope. See [Agent skills](#agent-skills). |
-| `site <build\|dev> [configFile]` | Redirect stub, not a builder: the site generator ships as the `@crust/site` package (plain Bun), which no compiled binary can carry. Every build invocation answers with the redirect and a nonzero exit — never a silent 0, never `sh`'s 127 (`--help` is the one exit-0 answer, with the usage). See [site](#site). |
+| `site <build\|dev> [configFile]` | Native/loaded execute the selected `@crust/site`; compiled core/mongo redirect with nonzero exit. Config defaults to `./site.config.ts`. See [site](#site) for strict project-first selection. |
 | `logs [--buffer N] <source>` | Interactive log searcher: holds a `tail -F`/`procs(...)`/shell-command stream, buffers the last N items, and every typed line is a pipeline fragment run over the buffer then live. See [logs](#logs--interactive-log-searching). |
 | `exit [code]` | Exits crust with optional code (default 0). |
 | `help` | Lists builtins. |
@@ -1510,7 +1568,22 @@ error; existing assertion failures or setup/request errors are preserved
 alongside `teardown threw: …`. Text, JSON, Markdown, and JUnit reports carry
 the cleanup error, the CLI exits 1, and `--bail` stops scheduling new work.
 
-**Module resolution:** files the runner loads — `.crust.ts` fixtures, `.setup.ts` modules, npm packages auto-dispatched as stages — resolve bare specifiers the ordinary Bun way, walking `node_modules` from the file's own location, **including under the AOT-compiled binary** — for packages that carry **no dependencies of their own**. Measured 2026-10-30 with the release binary: a `x.setup.ts` doing `import shout from "npkg"` set `$GREETING` and the `test-pipes` line passed. Re-measured 2026-11-12 with a package that has its own dependencies (`mongodb`, importing `bson`): under the compiled binary that import fails with `Cannot find package '…'` even when the package sits in `node_modules` beside the file — the binary's resolver cannot follow the dependency graph of an external package. So under the binary: dep-free npm imports work, packages with dependencies do not (they work when running crust from source). What the binary does not carry is a dependency set of its own — crust ships zero runtime dependencies — so anything a fixture imports has to be installed where the fixture lives. Bun builtins (`Bun.SQL`, `Bun.file`) are still the lighter choice for a helper (no install, no version drift between fixture and runner), and under the binary they are often the only choice.
+**Module resolution depends on the distribution.** With
+`@lariocpt/crust-bun` (or a source run), user `.crust.ts` fixtures, setup
+modules, and `init.ts` resolve installed packages from their own locations,
+including packages with transitive imports. The packed-distribution tests
+exercise both fixture and config imports outside the checkout.
+
+The AOT-compiled binaries retain a stricter limit: dependency-free external
+packages have worked (measured 2026-10-30), but packages with dependencies of
+their own do not reliably resolve. Re-measured 2026-11-12: a user module
+importing `mongodb` fails on its `bson` dependency even with the package
+installed beside it. Do not rely on arbitrary external npm imports under the
+binary; use the Bun-native distribution when your fixtures need them, or the
+`@lariocpt/crust-mongo` binary for its statically bundled MongoDB driver.
+Neither clean distribution brings a runtime dependency set: install user
+imports where the user module lives. Bun builtins (`Bun.SQL`, `Bun.file`) need
+no package install and work in either distribution.
 
 Example fixture:
 
@@ -2681,33 +2754,38 @@ gap the buffer while looking live, which is exactly the false picture
 
 ### site
 
-`site` is a **redirect, not a builder** — the one builtin in this table that
-deliberately does nothing. The site generator ships as the separate
-`@crust/site` package (`crust-site`), run under plain Bun: a compiled Bun
-binary cannot resolve packages from files outside its own bundle, and a
-site's `site.config.ts` and layouts are imported from disk at run time, so
-no binary carries the builder. Every binary carries the redirect instead —
-the line fails loudly (exit 1, never a silent 0, never `sh`'s 127) and says
-where the tool really is:
+Native and loaded crust execute the site generator:
 
 ```bash
-site                          # → the redirect (exit 1)
-site build                    # same — the argument shape is checked first
-site build ./site.config.ts   # same
-crust site dev                # from a shell: the same stub answers
-site --help                   # usage, exit 0
+crust site build ./site.config.ts
+crust site dev ./site.config.ts
+crust site --help
 ```
 
-Run the real thing with the package, not the binary:
+The compatible installed `@crust/site` belonging to the config's owning
+package/workspace wins, including supported hoisted workspaces. Shell cwd
+does not choose the package. A declared but missing, broken or incompatible
+project installation is an error, **never bundled fallback**. Only loaded
+uses bundled site when no project site is selected; native reports the
+missing optional peer. Commands never install packages. Pin a local site
+for editor types and reproducible CI.
+
+Engine, config and layouts share one canonical site instance. Do not mix
+copies of the branded HTML API. Browser asset imports resolve separately;
+the narrow site API bridge does not expose loaded's private dependency tree
+to arbitrary user imports. Project code is trusted, not sandboxed.
+
+Compiled core and legacy mongo retain an honest redirect (exit 1, help 0).
+The standalone site package is also available under Bun:
 
 ```bash
 bunx @crust/site build ./site.config.ts    # render the site
 bunx @crust/site dev                       # dev server, rebuilds on change
 ```
 
-`crust --check 'site build'` validates the stub's argument shape without
-running it (unknown flags and unknown subcommands are refused, as with every
-other builtin), which is how the examples above stay honest. Windows support
+`crust --check 'site build'` validates argument shape, not dependency
+availability or build success. Unknown flags and subcommands are refused.
+Windows support
 means this package, not the binary: `@crust/site` runs under Bun on Windows;
 the prebuilt crust binaries stay linux/darwin-only.
 

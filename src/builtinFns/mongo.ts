@@ -14,7 +14,10 @@
 //   runtime loading from the user's project is not a path that works.)
 // - the MONGO variant (src/index-mongo.ts) statically bundles the driver at
 //   build time and registers it through setBundledMongo(); it just works.
-// Running from source resolves the driver normally via node_modules.
+// Source and Bun-native runs can load an installed driver from node_modules.
+
+import { existsSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 /** What `mongo` prints in a binary that has no driver (the clean build). */
 export const MONGO_VARIANT_HINT =
@@ -92,16 +95,30 @@ async function resolveDriver(): Promise<{ MongoClient: new (uri: string) => Mong
     // bundle (measured — see header). Point at the variant that ships it.
     throw new Error(MONGO_VARIANT_HINT);
   }
-  // Source mode: the specifier goes through a variable on purpose — a literal
-  // would make tsc demand @types/mongodb for the zero-dependency clean build.
+  // Bun resolves missing bare imports from its global package cache when no
+  // project manifest exists (even through require.resolve). Require an actual
+  // installation first: a global CLI must not auto-install an optional driver.
   const driverSpec = "mongodb";
-  try {
-    return await import(driverSpec);
-  } catch {
-    throw new Error(
-      "mongo: needs the mongodb driver — bun add mongodb in the crust source tree (or install the mongo variant)",
-    );
+  for (const base of [process.cwd(), import.meta.dir]) {
+    let dir = base;
+    for (;;) {
+      if (existsSync(join(dir, "node_modules", driverSpec))) {
+        try {
+          return await import(Bun.resolveSync(driverSpec, dir));
+        } catch {
+          throw new Error(
+            "mongo: cannot load the installed mongodb driver — reinstall it with bun add mongodb",
+          );
+        }
+      }
+      const parent = dirname(dir);
+      if (parent === dir) break;
+      dir = parent;
+    }
   }
+  throw new Error(
+    "mongo: needs the mongodb driver — bun add mongodb in your project or the crust source tree (or install the mongo variant)",
+  );
 }
 
 async function getDb(): Promise<MongoDbLike> {

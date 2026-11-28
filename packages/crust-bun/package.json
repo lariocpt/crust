@@ -1,0 +1,49 @@
+{
+  "name": "@lariocpt/crust-bun",
+  "version": "0.4.2",
+  "description": "The crust CLI on your installed Bun runtime — no embedded runtime or binary download.",
+  "license": "MIT",
+  "author": "Lario Borges",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lariocpt/crust.git",
+    "directory": "packages/crust-bun"
+  },
+  "homepage": "https://lariocpt.github.io/crust-website/",
+  "bugs": "https://github.com/lariocpt/crust/issues",
+  "type": "module",
+  "engines": {
+    "bun": ">=1.4"
+  },
+  "os": [
+    "linux",
+    "darwin"
+  ],
+  "bin": {
+    "crust": "./dist/crust.js"
+  },
+  "files": [
+    "dist/crust.js",
+    "skills",
+    "LICENSE",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "bun build.ts"
+  },
+  "peerDependencies": {
+    "@crust/site": "^0.4.2",
+    "mongodb": "^7.9.0"
+  },
+  "peerDependenciesMeta": {
+    "@crust/site": {
+      "optional": true
+    },
+    "mongodb": {
+      "optional": true
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

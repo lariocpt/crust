@@ -1,105 +1,175 @@
-# crust — internal (LAN) channels
+# crust — editions and internal channels
 
 Public installs come from GitHub Releases and npmjs.org; see the
-[README](../README.md). This page documents the parallel LAN plane, which
-predates the public one and is still what the Jenkins job publishes. It is only
-reachable on the home network.
+[README](../README.md). The parallel LAN plane uses apps.in.drlario.org and
+npm.in.drlario.org and is reachable only on the home network.
 
-## Install from the LAN plane
+## Choose one command provider
+
+All editions expose `crust`; choose one global provider.
+
+| Edition | Runtime and dependencies |
+|---|---|
+| `@lariocpt/crust` | Standalone compiled core, embedding Bun. Not Node-native. |
+| `@lariocpt/crust-mongo` | Legacy compiled core plus statically bundled MongoDB driver. |
+| `@lariocpt/crust-bun` | Bun-native CLI; requires user Bun >= 1.4. Optional project peers are `@crust/site` and `mongodb`. |
+| `@lariocpt/crust-loaded` | Self-contained directory with private pinned Bun 1.4.4, native CLI, site, MongoDB driver and their runtime dependency trees. |
+
+Loaded includes a driver, not a MongoDB database. Its direct archive needs no
+system Node/npm/Bun; its npm wrapper needs Node/npm at installation only.
+Compiled core and mongo retain the site redirect. Native and loaded execute
+site builds and dev servers. All share the CLI, MCP tools and embedded skills.
+
+## LAN core installation
 
 ```bash
 curl -fsSL https://apps.in.drlario.org/install.sh | bash -s -- crust
 npm i -g crust --registry https://npm.in.drlario.org
 ```
 
-Both resolve the same binary that Jenkins published and verify the same sha256.
+Both resolve the same compiled core binary and verify the same SHA-256.
+The generic executable installer is not the loaded directory-archive route.
 
-## Two planes, one launcher
+## Two planes, shared download verification
 
-The npm launcher (`npm/lib/install.mjs`) resolves its binary from whichever
-plane it was published for. The plane is stamped into the published
-`package.json` as `crust.source`, and `CRUST_SOURCE` overrides it at runtime:
+`npm/lib/install.mjs` resolves artifacts from the plane stamped into
+`package.json` as `crust.source`; `CRUST_SOURCE` overrides it.
 
-| Plane | `crust.source` | Package | Resolves via |
+| Plane | Source | Core package | Resolution |
 |---|---|---|---|
-| Public | `github` | `@lariocpt/crust` on npmjs.org | GitHub Releases asset + `SHA256SUMS` |
-| LAN | `apps` | `crust` on npm.in.drlario.org | `apps.in.drlario.org/index.tsv` |
+| Public | `github` | `@lariocpt/crust` | GitHub release asset and `SHA256SUMS` |
+| LAN | `apps` | `crust` | `apps.in.drlario.org/index.tsv` |
 
-The in-repo `npm/package.json` keeps the LAN defaults, so a Jenkins build needs
-no change; the release workflow stamps the public values into a staging copy at
-publish time.
+The in-repo core launcher keeps LAN defaults. Public publishing stamps its
+staging copy, not the template. Useful install-time overrides include
+`CRUST_APPS_URL` and `CRUST_GITHUB_REPO`.
 
-Useful overrides:
+Loaded uses the same verified download primitive but a separate archive
+installer. LAN loaded requires an exact `crust-loaded` platform archive row
+for the matching artifact version and checksum; it never selects `/latest`
+or retries another edition. The LAN publisher must support this archive
+contract. That external publisher is not part of this repository.
 
-- `CRUST_SOURCE=apps npm i -g @lariocpt/crust` — public package, LAN binary.
-- `CRUST_APPS_URL=https://host` — point the apps plane somewhere else.
-- `CRUST_GITHUB_REPO=owner/repo` — point the github plane at a fork.
+## Versioning and provenance
 
-## Versioning
+LAN versions the same build differently:
 
-The two LAN planes version the same build differently, deliberately:
+- artifact plane: `<base>+<shortsha>`;
+- npm plane: `<base>-ci.<build>.<sha>`.
 
-- apps plane: `<base>+<shortsha>` (e.g. `0.2.0+78f2a43`)
-- npm plane: `<base>-ci.<build>.<sha>` (e.g. `0.2.0-ci.42.78f2a43`)
+Semver ignores build metadata after `+`; the shared SHA ties the two planes
+together. Public tags use the same release version across both planes.
+Keep the root package version aligned with the release tag. The root
+`gitCommit` defaults to `dev` until stamped for a release.
 
-semver ignores build metadata after `+` when ordering, so the registry cannot
-use the apps form; the shared short sha ties one back to the other and is what
-the launcher matches on. The public plane has no such split — the release tag
-`vX.Y.Z` is the version on both channels.
+## Core install manifest
 
-## Install manifest
+The legacy core launcher records `source`, binary `version`, requesting
+`packageVersion`, cached `bin`, `sha256` and `from` in
+`install-manifest.json`. Missing or invalid manifests, vanished binaries,
+source changes and package-version changes cause re-resolution and
+verification. Older manifests without `packageVersion` are accepted on a
+matching core version, then rewritten with current metadata.
 
-The launcher records what it installed in `install-manifest.json` inside the
-package directory: the plane (`source`), the binary's version (`version`), the
-package version that asked for it (`packageVersion`), the cached `bin` path,
-its `sha256`, and the plane it came `from`. Every run re-validates the file:
-a missing file, a parse error, a vanished `bin`, a different `source`, or a
-different `packageVersion` is a cache miss — the binary is re-resolved, the
-sha256 re-verified, and the manifest rewritten. A package version bump
-therefore self-heals instead of leaving a stale manifest shadowing the new
-release until the file is deleted by hand.
+This legacy core cache behavior is not loaded's runtime behavior.
 
-`packageVersion` was added with the validation, so manifests written by older
-launcher releases lack it; those are accepted on a core-version match of the
-binary's own version (`0.2.0+78f2a43` ≡ `0.2.0-ci.42.78f2a43` ≡ `0.2.0`),
-which means upgrading the launcher costs at most one re-verification, after
-which the new shape pins the binary.
+## Bun-native package
 
-## Publishing
+`bun run build:bun` bundles `src/index-bun.ts` as Bun-targeted ESM, not a
+compiled executable, and stages `out/crust-bun`. Publish that staged package,
+not the workspace template. It contains the executable, manifest, README,
+license and skills; skills are also embedded.
 
-- **LAN:** the Jenkins job `crust` (see [`Jenkinsfile`](../Jenkinsfile)). Binary
-  to `/srv/apps` first, then the npm launcher — the launcher resolves
-  `index.tsv`, so publishing npm first ships a package that cannot install
-  itself.
-- **Public:** push a `v*` tag; `.github/workflows/release.yml` builds the four
-  platform binaries, uploads them with `SHA256SUMS`, and only then publishes
-  `@lariocpt/crust`. Same ordering invariant.
+It has no downloader or postinstall hook. Its optional peers remain
+project-owned. Native Mongo resolves an installed driver; user fixtures and
+config resolve imports through ordinary Bun. Launcher artifact-source
+overrides do not select native packages.
 
-## The `@crust/site` package (and why there is no third binary variant)
+`tests/bun-distribution.test.ts` builds, packs, installs offline and invokes
+the installed package, including MCP self-spawn and transitive user imports.
 
-The site generator ships as the **`@crust/site` npm package** — the
-`packages/site` workspace, own `package.json`, own semver, real dependencies
-(`markdown-it` + `yaml` only) — run under plain Bun: `bunx @crust/site
-build|dev`. The crust binary carries only a `site` **redirect stub**
-(`src/builtinFns/site.ts`, the mongo-hint pattern: valid shape → redirect
-message + exit 1, argument errors → exit 2, `--help` → exit 0; `crust
---check 'site build'` validates against the stub's `SITE_SPEC`).
+## Loaded package and upgrades
 
-**Do not build a third binary variant for this.** The measured basis
-(crust AGENTS.md, 2026-11-12, Bun 1.3.14/1.4.3/1.4.4-canary): a compiled Bun
-binary cannot resolve bare npm specifiers from files OUTSIDE its own bundle —
-the mongo shim failed on `bson`, runtime `NODE_PATH` failed, absolute-path
-imports failed the same way. A site's `site.config.ts` and layouts are exactly
-such files: user-authored, imported from disk at run time, importing
-`@crust/site` by bare specifier. No compiled binary can carry a builder whose
-input must `import` from the user's tree, so the answer is a plain npm
-package under Bun, and the stub exists only so `crust site …` fails loudly
-with directions instead of `sh`'s 127.
+`bun run build:loaded` requires Bun 1.4.4 and stages `out/crust-loaded`.
+The builder copies the private runtime and complete required dependency
+closures, bundles `src/index-loaded.ts`, preserves licenses, and generates
+`versions.json` with versions, provenance and per-file SHA-256 hashes.
 
-Release coupling — a REQUIRED STEP for the first site release (`release.yml`
-does not publish `@crust/site` today): publish it from the **same tag** as
-the binaries, after the binary uploads. It is a JS package — no new
-binaries, so the binary-before-launcher invariant is untouched. A LAN
-Verdaccio mirror is optional in the Jenkins job (remember the Groovy
-triple-quote backslash rule from the Jenkinsfile section above).
+Keep the directory together. `bin/crust` invokes its private runtime, never
+a PATH Bun. Managed MCP children and site dev restarts retain that runtime.
+Do not put `runtime/` on PATH. Private dependencies are not general user
+imports and do not become global node_modules.
 
+For a direct archive, verify the published archive checksum before extraction.
+Install a new immutable version, verify its inventory, then switch the
+launcher symlink. Never overlay a running installation. Runtime commands do
+not fetch or install packages.
+
+The npm wrapper is staged by `packages/crust-loaded/stage-npm.ts`. Node/npm
+and system tar are installation prerequisites. Postinstall verifies the
+archive checksum, rejects unsafe archive members, verifies the complete file
+inventory, and atomically switches `current`. If scripts were disabled, run
+the installed package's `node lib/loaded-install.mjs` explicitly or use the
+direct archive. The launcher fails actionably when installation is missing;
+it does not repair itself by downloading at runtime.
+
+Updating global Bun does not patch loaded's private runtime. Ship a newly
+reviewed and verified loaded release for runtime/dependency security updates.
+
+## Site selection and module identity
+
+`src/siteRuntime.ts` selects relative to the real config's owning
+package/workspace, including hoisted installations, not shell/MCP startup cwd.
+
+1. A compatible installed project site wins.
+2. Declared missing, broken or incompatible project site fails; no fallback.
+3. Only loaded may use its private site when there is no project selection.
+
+Compatibility includes package name/version, adapter contract and Bun engine.
+Config, layouts and engine must use one canonical package instance, retaining
+the private HTML brand and `BuildError instanceof`. An isolated worker gets a
+narrow API bridge, not private whole-tree resolution. Runtime resolver plugin
+onResolve hooks did not execute in Bun 1.4.4; do not depend on them.
+
+Pin `@crust/site` locally for editor types and reproducible CI even when loaded
+fallback works. Browser assets use their separate Bun.build resolution path.
+User project imports remain project-owned; loaded Mongo injection is builtin-only.
+
+## Publication ordering and readiness
+
+Both public and LAN pipelines require:
+
+1. Successful tests and artifact checks.
+2. Approved website commit and Bun redistribution materials.
+3. Published binary/loaded archive before its npm wrapper.
+4. Published compatible `@crust/site` before dependent editions.
+
+`utils/release-readiness.ts` requires a clean website checkout at the exact
+approved full SHA, edition documentation, and successful website build,
+crust examples, site examples and link checks. An exit-zero `SKIPPED` fails.
+
+Public repository variables are `CRUST_WEBSITE_COMMIT`,
+`CRUST_BUN_REDISTRIBUTION_REPO` and `CRUST_BUN_REDISTRIBUTION_COMMIT`.
+The materials repository contains `materials/`. LAN requires
+`CRUST_WEBSITE_DIR`, `CRUST_WEBSITE_COMMIT` and
+`CRUST_BUN_REDISTRIBUTION_DIR`. Both require an executable grammar-check binary.
+
+The materials directory must include `review.json` identifying Bun 1.4.4,
+a nonempty `reviewedBy`, `sourceProvision` and SHA-256 `files` map.
+`LICENSE.md`, `SOURCE-PROVISION.md`, and license texts under `LICENSES/` are
+mandatory. Every regular file except review.json must match the reviewed
+inventory; missing files and symlinks fail. Preserve the exact runtime's Bun
+and bundled-component notices and satisfy applicable source/relink obligations.
+The gate checks evidence structure and integrity, not legal sufficiency.
+Synthetic test fixtures are not redistribution approval.
+
+The public workflow builds Linux/macOS x64/arm64 archives on native runners,
+uploads binary/archive assets with checksums, then publishes packages.
+LAN currently builds linux-x64 and verifies the exact published archive row
+and downloaded checksum before releasing its wrapper.
+
+Missing website updates, approved commits, legal materials or external
+publisher support block release. Never remove a gate to make publishing green.
+Jenkins shell blocks are Groovy triple-single-quoted: escape backslashes and
+validate the decoded shell. Sibling containers accessing LAN npm need
+`--add-host npm.in.drlario.org:host-gateway`.

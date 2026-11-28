@@ -36,6 +36,8 @@
     "typecheck": "tsc --noEmit",
     "dev": "bun src/index.ts",
     "build": "bun build --compile --minify --bytecode --outfile bin/crust-bin src/index.ts",
+    "build:bun": "bun packages/crust-bun/build.ts",
+    "build:loaded": "bun packages/crust-loaded/build.ts",
     "lint": "biome lint",
     "format": "biome format --write",
     "check": "biome check",

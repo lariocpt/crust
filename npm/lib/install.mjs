@@ -59,7 +59,7 @@ export function assetName(platform = process.platform, arch = process.arch, vari
   // The mongo variant ships as a separate asset (crust-linux-x64-mongo): same
   // version, different binary. Clean builds have no variant and keep the
   // original name forever.
-  return `crust-${platform}-${arch}${variant ? `-${variant}` : ""}`;
+  return `crust-${platform}-${arch}${variant ? `-${variant}` : ""}${variant === "loaded" ? ".tar.gz" : ""}`;
 }
 
 function ghRepo(pkg) {
@@ -128,7 +128,7 @@ function sha256OfFile(p) {
   });
 }
 
-async function downloadVerified(url, dest, wantSha) {
+export async function downloadVerified(url, dest, wantSha) {
   const res = await get(url);
   const tmp = `${dest}.part.${process.pid}`;
   const hash = createHash("sha256");
@@ -158,6 +158,17 @@ async function resolveFromApps(pkg) {
   const wantSha = shaFromNpmVersion(pkg.version);
 
   const res = await get(`${APPS_URL}/index.tsv`);
+  if (pkg.crust?.variant === "loaded") {
+    if (!wantSha) throw new Error("loaded LAN package requires an exact CI source stamp");
+    const version = `${pkg.version.replace(/-ci\.\d+\.[0-9a-f]{7,40}$/, "")}+${wantSha}`;
+    const asset = assetName(process.platform, process.arch, "loaded");
+    const row = (await res.text()).split("\n").map((line) => line.split("\t"))
+      .find((c) => c.length >= 7 && c[0] === "tool" && c[1] === "crust-loaded" &&
+        c[2] === version && c[3] === asset && !c[6].includes("/latest/"));
+    if (!row) throw new Error(`exact loaded archive ${asset} for ${pkg.version} is not published`);
+    return { version: row[2], url: `${APPS_URL}/${row[6]}`, sha256: row[4],
+      bytes: Number(row[5]), from: APPS_URL, note: null };
+  }
   const rows = parseIndex(await res.text());
   if (!rows.length) throw new Error(`no 'crust' rows in ${APPS_URL}/index.tsv — has the crust binary job run yet?`);
 
@@ -196,6 +207,10 @@ async function resolveFromGithub(pkg) {
   }
 
   return { version: pkg.version, url: `${base}/${asset}`, sha256, bytes: 0, from: `github.com/${repo}@${tag}`, note: null };
+}
+
+export async function resolveArtifact(pkg = readPkg()) {
+  return resolveSource(pkg) === "github" ? resolveFromGithub(pkg) : resolveFromApps(pkg);
 }
 
 // The part of a version both planes share: the apps plane writes a build as

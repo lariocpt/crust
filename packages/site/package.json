@@ -6,6 +6,9 @@
   "engines": {
     "bun": ">=1.4"
   },
+  "crust": {
+    "siteAdapter": 1
+  },
   "author": "Lario Borges",
   "type": "module",
   "main": "./src/index.ts",

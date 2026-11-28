@@ -3,10 +3,17 @@
 `@crust/site` is the crust site generator: a static-site compiler with a
 fenced template API, strict content validation, and a publish contract that
 never corrupts your last good build. It ships as a **plain npm package run
-under Bun** — it is *not* part of the compiled `crust` binary (a compiled Bun
-binary cannot resolve bare npm specifiers from files outside its own bundle,
-and a site's `site.config.ts` and layouts are imported from disk at run
-time). The crust binary carries only a `site` redirect stub that points here.
+under Bun**. Bun-native and loaded crust also execute `crust site build|dev`;
+compiled core/mongo retain their redirect. Loaded carries private Bun and the
+site dependency tree in a directory, not a third compiled binary.
+
+Native/loaded prefer the compatible installed site belonging to the config's
+project/workspace, including supported hoisted installs. Declared but missing,
+broken or incompatible project dependencies fail without bundled fallback.
+Only loaded falls back when no project site is selected. Runtime commands
+never install packages. Pin the local package for editor types and CI.
+Engine, config and layouts must share one canonical site instance; browser
+asset resolution is separate and project dependencies remain project-owned.
 
 Everything on the public surface follows one contract (`contractVersion: 1`):
 additive fields and enum widening are minor changes; renames, removals, and
