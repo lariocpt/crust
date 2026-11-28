@@ -63,6 +63,8 @@ const JUDGED = new Set([
   "items",
   "prefixItems",
   "contains",
+  "minContains",
+  "maxContains",
   "minItems",
   "maxItems",
   "uniqueItems",
@@ -266,9 +268,21 @@ function walk(out: Proof, value: unknown, schema: unknown, pointer: string, dept
     }
     if ("contains" in schema) {
       const verdicts = value.map((item) => verdict(item, schema.contains, depth));
-      if (!verdicts.includes("yes")) {
-        if (verdicts.includes("unknown")) mark(out, "a `contains` candidate could not be judged");
-        else push(out, pointer, "contains");
+      const matches = verdicts.filter((v) => v === "yes").length;
+      const possible = matches + verdicts.filter((v) => v === "unknown").length;
+      const min = typeof schema.minContains === "number" ? schema.minContains : 1;
+      const max = typeof schema.maxContains === "number" ? schema.maxContains : Infinity;
+      // Unknown candidates may or may not match. Only claim a violation when even the most
+      // favorable count fails; uncertainty is irrelevant when every possible count is allowed.
+      if (possible < min) {
+        push(out, pointer, typeof schema.minContains === "number" ? "minContains" : "contains");
+      } else if (matches < min) {
+        mark(out, "a `contains` candidate could not be judged");
+      }
+      if (matches > max) {
+        push(out, pointer, "maxContains");
+      } else if (possible > max) {
+        mark(out, "a `contains` candidate could not be judged");
       }
     }
   }

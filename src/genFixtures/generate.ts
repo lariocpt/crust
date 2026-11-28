@@ -1001,8 +1001,7 @@ function enumDeadEnd(node: Schema): string | null {
  * rather than the mutation the case names, and without a dead-end reading crust blames its own
  * sampled value for a contradiction the spec wrote.
  */
-function windowDeadEnd(node: Schema): string | null {
-  const t = primaryType(node);
+function windowDeadEnd(node: Schema, t: string): string | null {
   if (t === "integer" || t === "number") {
     const { min, max, minOpen, maxOpen } = numericBounds(node);
     if (min === null || max === null) return null;
@@ -1072,7 +1071,14 @@ function admitsNull(node: Schema): boolean {
 function specDeadEnd(node: unknown, path = "", depth = 0): string | null {
   if (!node || typeof node !== "object" || Array.isArray(node) || depth > 8) return null;
   const n = node as Schema;
-  const dead = enumDeadEnd(n) ?? windowDeadEnd(n) ?? arrayDeadEnd(n);
+  const types = normaliseType(n.type, (n as { nullable?: unknown }).nullable);
+  const bounds = types.map((t) => windowDeadEnd(n, t) ?? (t === "array" ? arrayDeadEnd(n) : null));
+  // Bounds constrain only their own type. A dead string window still permits null (or another
+  // declared type); without `type`, other JSON types remain possible too. Enum exhaustion is
+  // different: it tests every permitted value against the WHOLE node, so it remains conclusive.
+  const dead =
+    enumDeadEnd(n) ??
+    (bounds.length > 0 && bounds.every((r) => r !== null) ? [...new Set(bounds)].join("; ") : null);
   if (dead) return path ? `${path}: ${dead}` : dead;
   if (admitsNull(n)) return null;
   const union =
@@ -1089,13 +1095,18 @@ function specDeadEnd(node: unknown, path = "", depth = 0): string | null {
     }
   }
   const props = n.properties as Record<string, unknown> | undefined;
-  if (props) {
+  if (props && types.length > 0 && types.every((t) => t === "object")) {
     for (const name of Array.isArray(n.required) ? (n.required as string[]) : []) {
       const r = specDeadEnd(props[name], `${path}/${name}`, depth + 1);
       if (r) return r;
     }
   }
-  if (typeof n.minItems === "number" && n.minItems > 0) {
+  if (
+    types.length > 0 &&
+    types.every((t) => t === "array") &&
+    typeof n.minItems === "number" &&
+    n.minItems > 0
+  ) {
     const r = specDeadEnd(n.items, `${path}/0`, depth + 1);
     if (r) return r;
   }

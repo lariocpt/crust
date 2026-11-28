@@ -267,6 +267,46 @@ describe("review: constrained strings and mapped attribution", () => {
 });
 
 describe("a spec that admits no value is named as the spec's own contradiction", () => {
+  test("nullable bounds do not make a satisfiable field a spec contradiction", async () => {
+    const fields = [
+      { type: ["string", "null"], minLength: 5, maxLength: 2 },
+      { type: "string", nullable: true, minLength: 5, maxLength: 2 },
+      { type: ["integer", "null"], minimum: 1.5, maximum: 1.9 },
+      { type: ["array", "null"], minItems: 3, maxItems: 1 },
+      {
+        type: ["array", "null"],
+        uniqueItems: true,
+        minItems: 2,
+        items: { enum: ["only"] },
+      },
+    ];
+    for (const [i, field] of fields.entries()) {
+      expect(provenValid(null, field)).toBe(true);
+      const r = await emit(`nullable-bounds-${i}`, body({ value: field }));
+      expect(r.notes.join("\n")).not.toContain("the SPEC contradicts itself");
+      expect(r.names.some((n) => n.includes("missing required 'value'"))).toBe(true);
+      expect(r.names.some((n) => n.includes("wrong type for 'value'"))).toBe(true);
+    }
+  });
+
+  test("bounds must exclude every permitted type before naming a contradiction", async () => {
+    for (const [i, field] of [
+      { type: ["integer", "string"], minimum: 1.5, maximum: 1.9 },
+      { type: ["string", "integer"], minLength: 5, maxLength: 2 },
+      { minLength: 5, maxLength: 2 },
+      { minItems: 3, maxItems: 1 },
+    ].entries()) {
+      const r = await emit(`alternative-bounds-${i}`, body({ value: field }));
+      expect(r.notes.join("\n")).not.toContain("the SPEC contradicts itself");
+    }
+    const dead = await emit(
+      "nullable-enum-still-dead",
+      body({ value: { type: ["string", "null"], enum: ["abc"], minLength: 5, maxLength: 2 } }),
+    );
+    expect(dead.notes.join("\n")).toContain("the SPEC contradicts itself");
+    expect(dead.names.some((n) => n.includes("wrong type for 'value'"))).toBe(false);
+  });
+
   test("an unsatisfiable numeric or length window is blamed on the spec, not on crust", async () => {
     // `specDeadEnd` used to know only the enum spelling of "no value satisfies this field". An
     // empty numeric window is the same fault, and without the reading crust's own clamped value
@@ -340,6 +380,55 @@ describe("a spec that admits no value is named as the spec's own contradiction",
 });
 
 describe("the proof layer answers three questions, not two", () => {
+  test("contains counts matches against minContains and maxContains at every position", () => {
+    const cases: [unknown[], Record<string, unknown>, string | null][] = [
+      [[], { minContains: 0 }, null],
+      [["x"], { minContains: 0 }, null],
+      [[1], { minContains: 0 }, null],
+      [[1], { minContains: 2 }, "minContains"],
+      [[1, 2], { minContains: 2 }, null],
+      [[1, "x"], { minContains: 2 }, "minContains"],
+      [[], { minContains: 0, maxContains: 0 }, null],
+      [[1], { minContains: 0, maxContains: 0 }, "maxContains"],
+      [[1, 2], { minContains: 2, maxContains: 2 }, null],
+      [[1, 2, 3], { minContains: 2, maxContains: 2 }, "maxContains"],
+      [[], {}, "contains"],
+      [[], { maxContains: 0 }, "contains"],
+    ];
+    for (const [value, bounds, rule] of cases) {
+      const schema = { type: "array", contains: { type: "integer" }, ...bounds };
+      for (const nested of [false, true]) {
+        const actual = nested ? { value } : value;
+        const node = nested ? { properties: { value: schema } } : schema;
+        const p = prove(actual, node);
+        expect(p.incomplete).toBe(false);
+        expect(p.violations).toEqual(rule ? [{ pointer: nested ? "/value" : "", rule }] : []);
+        expect(provenValid(actual, node)).toBe(rule === null);
+        expect(provenInvalid(actual, node)).toBe(rule !== null);
+      }
+    }
+    expect(provenValid([1], { contains: false, minContains: 0 })).toBe(true);
+    expect(provenValid([], { minContains: 3, maxContains: 0 })).toBe(true);
+  });
+
+  test("uncertain contains matches only prevent proofs when the count depends on them", () => {
+    const contains = { anyOf: [{ const: 1 }, { type: "string", format: "ipv4" }] };
+    const cases: [unknown[], Record<string, unknown>, boolean, string | null][] = [
+      [["x"], { minContains: 0 }, false, null],
+      [["x"], { minContains: 1 }, true, null],
+      [[1, "x"], { minContains: 1 }, false, null],
+      [[1, "x"], { minContains: 2 }, true, null],
+      [[1, "x"], { minContains: 3 }, false, "minContains"],
+      [[1, "x"], { minContains: 0, maxContains: 1 }, true, null],
+      [[1, "x"], { minContains: 0, maxContains: 0 }, false, "maxContains"],
+    ];
+    for (const [value, bounds, incomplete, rule] of cases) {
+      const p = prove(value, { contains, ...bounds });
+      expect(p.incomplete).toBe(incomplete);
+      expect(p.violations).toEqual(rule ? [{ pointer: "", rule }] : []);
+    }
+  });
+
   // `validateSchema` collapses "cannot tell" into "valid". That collapse is what let the
   // counterexamples above ship, so the distinction is the contract being protected here.
   const schema = {
@@ -784,6 +873,31 @@ describe("a CRUD flow proves identity, change and persistence", () => {
     "name",
     "age",
   ]);
+
+  test("contains cardinality preserves valid create overrides and rejects invalid controls", async () => {
+    const cases: [unknown[], Record<string, unknown>, boolean][] = [
+      [[], { minContains: 0 }, true],
+      [["x"], { minContains: 0 }, true],
+      [[], {}, false],
+      [[1], { minContains: 2 }, false],
+      [[1], { minContains: 0, maxContains: 0 }, false],
+    ];
+    for (const [i, [value, bounds, valid]] of cases.entries()) {
+      const r = await flow(
+        `flow-contains-${i}`,
+        { get: { responses: { "200": { description: "ok" } } } },
+        body({ value: { type: "array", contains: { type: "integer" }, ...bounds } }),
+        `export const flowOverrides = ${JSON.stringify({ "/gadgets": { body: { value } } })};\n`,
+      );
+      expect(r.result.flowCount).toBe(valid ? 1 : 0);
+      expect(r.notes.join("\n").includes("create step would 400")).toBe(!valid);
+      const manifest = await Bun.file(required(r.result.manifestPath)).json();
+      expect(
+        manifest.skipped.some((s: { reason: string }) => s.reason.includes("create step")),
+      ).toBe(!valid);
+      if (valid) expect(r.flowText).toContain("POST");
+    }
+  });
 
   test("the read asserts identity at the captured path, not a substring", async () => {
     // `JSON.stringify(j).includes(id)` passed for the WRONG resource — `{"id":"wrong",

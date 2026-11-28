@@ -1733,6 +1733,16 @@ Derived cases:
   On an **item path** (`PUT /items/{id}`) the matrix needs a resource that exists;
   without `resolveKnownPath` in the setup module these cases are skipped with a
   notice rather than pointed at a random uuid a correct server answers `404`.
+  The proof layer honors `contains` cardinality: the default minimum is one match,
+  `minContains: 0` permits none, and `maxContains` caps the count. Unknown candidates
+  make the count inconclusive only when they could change whether a bound holds.
+  These checks also apply to merged CRUD create overrides, so an empty array is not
+  rejected merely because `contains` is present when `minContains` is zero.
+  A bounds contradiction must rule out **every permitted type**: contradictory
+  string bounds still allow `null` under `type: ["string", "null"]` or `nullable: true`,
+  and an empty integer window does not rule out an allowed string alternative.
+  Type-specific bounds without an explicit `type` likewise do not prove the entire
+  schema impossible. An enum whose every member is rejected remains contradictory.
 - **400 boundary violations**, for ALL body properties — required *and*
   optional — in fixed per-field order: too short (`minLength`), too long
   (`maxLength`; skipped above 4096 to keep checked-in files reviewable),
