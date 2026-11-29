@@ -51,7 +51,7 @@ The inspected repository baseline is `b70a1da4675bc558159b3785499b72fec99c6035`.
 | The launcher executes the separate `runtime/bun`. The builder inventories package files in `versions.json`. | [Loaded builder](../../../../packages/crust-loaded/build.ts) |
 | The validator hashes reviewed notice files but accepts any nonempty `sourceProvision` string. It does not validate source completeness, delivery, or relinking. | [Readiness validator](../../../../utils/release-readiness.ts) |
 | Public loaded builds cover four OS/architecture pairs; LAN loaded builds currently cover Linux x64. Both publication paths have readiness checks. | [GitHub release workflow](../../../../.github/workflows/release.yml), [Jenkins pipeline](../../../../Jenkinsfile) |
-| The existing source-provision document explicitly disclaims completed source delivery and rebuild validation. There is deliberately no approval record in that collection. | [Source provision](../../../../packages/crust-loaded/redistribution/bun-1.4.4/materials/SOURCE-PROVISION.md), [collection status](../../../../packages/crust-loaded/redistribution/bun-1.4.4/README.md) |
+| Locally collected redistribution notes are unpublished and excluded from this repository snapshot; they are not versioned release evidence. | Local-only materials; not included in a fresh checkout. |
 
 The collected pins are Bun `38afee6c84fcf48c0edb2466aa4b27d287a59c30`, WebKit `d6375c72affe0f70222cdcb45012b10f0bf3a9d5`, and TinyCC `05f0fafaa3be31e31d7b4b5c17dc60f62c991171`. They are candidate source identities, not proof of any executable's origin.
 
@@ -345,8 +345,8 @@ Run native recipient validation for each distributed OS/architecture/ABI/CPU var
 
 ## Related
 
-- [Existing redistribution collection](../../../../packages/crust-loaded/redistribution/bun-1.4.4/README.md)
-- [Draft source provision](../../../../packages/crust-loaded/redistribution/bun-1.4.4/materials/SOURCE-PROVISION.md)
+The local redistribution collection and draft source-provision document are unpublished and are not linked as repository evidence.
+
 - [Loaded package builder](../../../../packages/crust-loaded/build.ts)
 - [Current release-readiness validator](../../../../utils/release-readiness.ts)
 - [Public release workflow](../../../../.github/workflows/release.yml)

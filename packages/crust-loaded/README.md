@@ -46,3 +46,7 @@ Publication requires reviewed notices, license texts and applicable
 source/relink provisions for the exact runtime, plus an approved website
 commit passing the cross-repository gates. See the repository's
 `docs/INTERNAL.md` for required inputs and evidence.
+
+The [Bun 1.4.4 license collection](https://github.com/lariocpt/crust/blob/release/0.4.2/packages/crust-loaded/redistribution/bun-1.4.4/README.md)
+contains upstream texts and draft source/relink guidance. It is incomplete,
+has no review approval, and must not be used to claim publication readiness.
