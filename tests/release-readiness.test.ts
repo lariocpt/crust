@@ -11,17 +11,25 @@ afterEach(async () => {
 });
 
 test("publication readiness refuses absent external inputs", async () => {
-  const child = Bun.spawn([process.execPath, join(root, "utils/release-readiness.ts")], {
-    env: {
-      ...process.env,
-      CRUST_WEBSITE_DIR: "",
-      CRUST_WEBSITE_COMMIT: "",
-      CRUST_BUN_REDISTRIBUTION_DIR: "",
-      CRUST_RELEASE_CHECK_BINARY: "",
+  const child = Bun.spawn(
+    [
+      process.execPath,
+      "--no-env-file",
+      "--config=/dev/null",
+      join(root, "utils/release-readiness.ts"),
+    ],
+    {
+      env: {
+        ...process.env,
+        CRUST_WEBSITE_DIR: "",
+        CRUST_WEBSITE_COMMIT: "",
+        CRUST_BUN_REDISTRIBUTION_DIR: "",
+        CRUST_RELEASE_CHECK_BINARY: "",
+      },
+      stdout: "pipe",
+      stderr: "pipe",
     },
-    stdout: "pipe",
-    stderr: "pipe",
-  });
+  );
   const [code, stderr] = await Promise.all([child.exited, new Response(child.stderr).text()]);
   expect(code).not.toBe(0);
   expect(stderr).toContain("publication is blocked");
