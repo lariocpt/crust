@@ -205,3 +205,70 @@ required; independent Bun-native success does not bypass or satisfy them.
 Jenkins shell blocks are Groovy triple-single-quoted: escape backslashes and
 validate the decoded shell. Sibling containers accessing LAN npm need
 `--add-host npm.in.drlario.org:host-gateway`.
+
+## Runtime-free v0.4.2 recovery: stage, approve, verify
+
+The one-off [recovery workflow](../.github/workflows/recover-v0.4.2.yml) uses
+staged publication on **npmjs.org only**, for `@lariocpt/crust-bun@0.4.2` and
+`@crust/site@0.4.2`. The ordinary release workflow and GitHub Packages publisher
+are unchanged. This recovery cannot publish compiled/loaded artifacts or their
+launchers, move the immutable `v0.4.2` Git tag, or approve redistribution materials.
+
+The npm token owner must have publish/create access in both npm namespaces.
+Under the token's **Packages and scopes**, grant write/stage access covering
+the relevant scopes; organization-management permissions do not grant package
+publication rights. A **Read and write (stage only)** token is appropriate:
+do not enable bypass-2FA merely to make automation publish directly. Supply it
+through the existing GitHub `NPM_TOKEN` secret, never through logs or PR text.
+The npm recovery jobs pin Node 24.15.0 and npm 12.2.3.
+
+1. **Stage.** Push the recovery branch, or manually run the recovery workflow
+   with `phase=stage` and `package=both`, `native`, or `site`. Leave `staging_run`
+   empty. Recovery rechecks the original tested native artifact and packs site
+   from the exact original release commit. It uploads the verified tarballs as
+   `recovery-verified-packages`, then submits each selected npm package using
+   `npm stage publish` with `--ignore-scripts`, public access and the stage's
+   fixed npm tag `release-0.4.2`. Record this workflow run ID.
+2. **Review.** A successful stage job means **awaiting maintainer approval, not
+   published**. Its summary records the package, version, tag, stage ID, npm
+   SHA-1 SHASUM and SHA-512 archive integrity. Recovery downloads the pending
+   stage and verifies SHA-512 before reporting it as ready. In npmjs.com's
+   **Staged Packages** tab, compare the identity, tag and SHASUM and inspect the
+   staged contents against the verified artifact and SHA-512. Wait for npm's
+   validation to finish.
+3. **Approve on npm.** A maintainer reviews and approves each intended package
+   in npmjs.com, completing their own 2FA challenge. CI never runs an approval
+   or rejection command and never requests, stores or bypasses the maintainer's
+   OTP. Approval makes the version public under its staged `release-0.4.2` tag;
+   staging alone does not make version 0.4.2 publicly installable.
+4. **Verify and promote.** Manually run the recovery workflow with
+   `phase=verify-approved`, the appropriate `package` selection, and
+   `staging_run=<the completed staging run ID>`. It downloads that run's exact
+   tarballs, **does not repack**, and repeats the archive/source checks. It
+   requires matching public registry identity, native source commit or site
+   adapter contract, SHA-512 metadata, and a matching tarball downloaded
+   **without authentication**. Only then, with the expected release tag present,
+   can it advance `latest`; higher/equal versions are preserved. A promotion is
+   read back before success is reported. This dispatch verifies publication;
+   it is not a substitute for npm approval.
+
+GitHub requires a `workflow_dispatch` workflow to be present on the default
+branch before offering manual runs. If this recovery workflow has not yet
+landed on `main`, its branch push can stage packages, but the manual verification
+dispatch must wait until the workflow is available on the default branch.
+Do not merge or move release tags merely to bypass that requirement.
+
+Retries inspect existing stages first and reuse only a matching version, tag,
+SHASUM and downloaded SHA-512. A validating stage is polled briefly, then fails
+with instructions to retry later. Conflicts, duplicate/unknown stage records,
+unavailable or expired artifacts, permission errors, missing approval and public
+byte mismatches fail closed; recovery never silently replaces/rejects a stage
+or falls back to direct publication. An uncertain upload must be inspected
+before rerunning. An already public exact version is verified rather than
+restaged, and recovery never promotes `latest` in stage mode.
+
+Packages can be approved and verified independently. npm may create a public
+`0.0.0-stage` placeholder on first staging; that is not a published 0.4.2
+release. See npm's [staged publishing documentation](https://docs.npmjs.com/staged-publishing/).
+The existing runtime-bearing readiness gates remain mandatory and unsatisfied
+by staged or approved runtime-free packages.
