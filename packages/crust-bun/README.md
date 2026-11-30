@@ -123,6 +123,34 @@ stamp that manifest from the tag before bundling, just like the binaries.
 The build script itself is not shipped. Public publishing is performed by the
 repository's tag-driven release workflow, not by these local build commands.
 
+## Independent release status
+
+The tag-driven workflow verifies and publishes this edition independently of
+loaded archives and compiled binaries. Tests, type checking and linting must
+pass; the exact packed tarball is installed offline and consumer-tested before
+publication. Publication uses that same tarball, not a second build. Any
+incorporated third-party code must retain its required notices.
+
+Bun-native can therefore be available while loaded or compiled publication is
+blocked. Its success does not approve Bun runtime redistribution or announce
+availability of another edition. Runtime-bearing editions retain their reviewed
+website and runtime-material gates. This runtime-free edition does not require
+those cross-repository inputs.
+
+Release verification and packaging use one resolved, genuine Git tag commit;
+manual dispatch cannot substitute a similarly named branch. Stable versions
+use `latest`; prereleases use `next`. New versions are published first under
+`release-<version>`, then promoted only if the channel would move forward in
+SemVer order. Publication is serialized per registry across versions, so delayed
+older releases do not demote those channels. An existing
+version is accepted on retry only when its package name, version, source commit
+and archive integrity match; retries can finish a failed channel promotion.
+GitHub Packages mirrors the same tarball in a
+separate job; a mirror failure does not undo npmjs publication and can be retried
+without republishing npmjs. Check the individual workflow jobs for each outcome.
+The optional site peer remains separately published; this package does not
+install it or wait for the loaded edition's site publication step.
+
 Full reference: https://github.com/lariocpt/crust/blob/main/docs/USAGE.md
 
 MIT © Lario Borges

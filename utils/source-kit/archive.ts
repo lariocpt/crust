@@ -99,7 +99,7 @@ function pax(data: Buffer): Record<string, string> {
  */
 export async function inspectArchive(
   bytes: Uint8Array,
-  options: { source?: boolean; limits?: ArchiveLimits; budget?: Budget } = {},
+  options: { source?: boolean; limits?: ArchiveLimits; budget?: Budget; allowGnuZeroMetadata?: boolean } = {},
 ): Promise<Map<string, ArchiveEntry>> {
   const limits = options.limits ?? defaultLimits;
   checkLimits(limits);
@@ -134,8 +134,11 @@ export async function inspectArchive(
     let sum = 0;
     for (let i = 0; i < 512; i++) sum += i >= 148 && i < 156 ? 32 : header[i];
     if (sum !== expected) fail("tar", "header checksum mismatch");
-    if (header.subarray(257, 263).toString() !== "ustar\0" ||
-        header.subarray(263, 265).toString() !== "00") fail("tar", "unsupported tar format");
+    const restrictedGnu = options.allowGnuZeroMetadata === true &&
+      header.subarray(257, 265).toString() === "ustar  \0" &&
+      header.subarray(345, 512).every((byte) => byte === 0);
+    if (!restrictedGnu && (header.subarray(257, 263).toString() !== "ustar\0" ||
+        header.subarray(263, 265).toString() !== "00")) fail("tar", "unsupported tar format");
     const size = octal(header.subarray(124, 136), "tar.size");
     const mode = octal(header.subarray(100, 108), "tar.mode");
     const next = offset + 512 + Math.ceil(size / 512) * 512;

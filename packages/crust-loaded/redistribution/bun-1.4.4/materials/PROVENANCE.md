@@ -216,6 +216,167 @@ is also retained in `LICENSES/fast-diff-LICENSE.txt` and
 copyright notices or establish copied-code provenance. In particular, the
 short buffer header still needs full license-provenance reconciliation.
 
+## High-priority pinned-notice batch
+
+This batch adds 14 upstream material files to the preceding 67, for 81
+upstream material files including `LICENSE.md`. The acquisition catalog is
+[`utils/redistribution/catalog.ts`](../../../../../utils/redistribution/catalog.ts).
+The earlier formatting disclosures remain applicable to the earlier batches.
+
+Eleven additions match their complete files or defined excerpts byte-for-byte.
+Three preserve the wording with whitespace-only differences from text transfer:
+
+- `LICENSES/const_format-0.2.36-LICENSE-ZLIB.md` adds a final newline absent
+  from the upstream archive member.
+- `LICENSES/libarchive-zip-writer-NOTICE.txt` uses three rather than four
+  spaces after `*` on continuation lines 11, 13 and 14.
+- `LICENSES/WTF-SIMDUTF-wrapper-NOTICE.txt` uses three rather than five
+  spaces after `*` on continuation lines 8, 10 and 11.
+
+These three additions are not described as byte-for-byte copies. The full
+81-file material collection has 69 exact and 12 whitespace-only comparisons.
+Original responses, selected bytes and local bytes remain separately hashed
+in the collector's content-addressed evidence; actual distributed-byte hashes
+would be required by any eventual genuine approval.
+
+### Native and WebKit sources
+
+| Local file | Pinned upstream URL | Boundaries |
+| --- | --- | --- |
+| `LICENSES/libarchive-xxhash-NOTICE.txt` | <https://raw.githubusercontent.com/libarchive/libarchive/27cbc7827172698143e440801fc0ba39ccb4f1f5/libarchive/xxhash.c> | First complete comment, including the Yann Collet copyright and BSD-2-Clause conditions; final newline |
+| `LICENSES/libarchive-zip-writer-NOTICE.txt` | <https://raw.githubusercontent.com/libarchive/libarchive/27cbc7827172698143e440801fc0ba39ccb4f1f5/libarchive/archive_write_set_format_zip.c> | First complete comment, preserving Strauss, Sonnenberger and NAKAJIMA notices; final newline |
+| `LICENSES/uWebSockets-LICENSE.txt` | <https://raw.githubusercontent.com/oven-sh/bun/38afee6c84fcf48c0edb2466aa4b27d287a59c30/packages/bun-uws/LICENSE> | Full file; verified byte-identical to the separately collected uSockets Apache license before copying |
+| `LICENSES/WTF-simdutf-LICENSE.txt` | <https://raw.githubusercontent.com/oven-sh/WebKit/d6375c72affe0f70222cdcb45012b10f0bf3a9d5/Source/WTF/wtf/simdutf/LICENSE-simdutf.txt> | Full file, simdutf authors' MIT notice |
+| `LICENSES/WTF-SIMDUTF-wrapper-NOTICE.txt` | <https://raw.githubusercontent.com/oven-sh/WebKit/d6375c72affe0f70222cdcb45012b10f0bf3a9d5/Source/WTF/wtf/SIMDUTF.cpp> | First complete comment, Apple's distinct BSD notice; final newline |
+
+Bun's pinned `scripts/build/deps/libarchive.ts` lists `xxhash.c` and
+`archive_write_set_format_zip.c`. This supports collecting these notices but
+does not establish final link retention on any target. The separately named
+read-compress source is not in that build list and is not treated here as a
+confirmed shipped omission.
+
+Bun's pinned `src/simdutf_sys/bun-simdutf.cpp` includes `wtf/SIMDUTF.h`;
+WebKit's pinned wrapper includes `wtf/simdutf/simdutf_impl.h`. The simdutf
+license is therefore collected from that WebKit tree, not an independently
+guessed upstream release. Its collection and the in-tree uWebSockets license
+do not complete either component's source-file notice audit.
+
+### Exact-version package members
+
+| Local file | Exact archive | Member or excerpt |
+| --- | --- | --- |
+| `LICENSES/const_format-0.2.36-LICENSE-ZLIB.md` | <https://static.crates.io/crates/const_format/const_format-0.2.36.crate> | Complete `const_format-0.2.36/LICENSE-ZLIB.md`; no MIT grant inferred |
+| `LICENSES/enum-map-2.7.3-LICENSE-MIT.txt` | <https://static.crates.io/crates/enum-map/enum-map-2.7.3.crate> | Complete `enum-map-2.7.3/LICENSES/MIT.txt`; upstream placeholder copyright line preserved, not filled in |
+| `LICENSES/enum-map-2.7.3-lib-NOTICE.txt` | <https://static.crates.io/crates/enum-map/enum-map-2.7.3.crate> | Lines 1–8 inclusive of `enum-map-2.7.3/src/lib.rs`, complete leading SPDX block; final newline |
+| `LICENSES/enumset-1.1.10-LICENSE-MIT.txt` | <https://static.crates.io/crates/enumset/enumset-1.1.10.crate> | Complete `enumset-1.1.10/LICENSE-MIT`, including terminal blank line |
+| `LICENSES/strum-0.26.3-LICENSE.txt` | <https://static.crates.io/crates/strum/strum-0.26.3.crate> | Complete `strum-0.26.3/LICENSE` |
+| `LICENSES/buffer-5.0.5-LICENSE.txt` | <https://registry.npmjs.org/buffer/-/buffer-5.0.5.tgz> | Complete `package/LICENSE` |
+| `LICENSES/buffer-6.0.3-LICENSE.txt` | <https://registry.npmjs.org/buffer/-/buffer-6.0.3.tgz> | Complete `package/LICENSE`; verified identical to 5.0.5 before copying |
+| `LICENSES/readable-stream-2.3.8-LICENSE.txt` | <https://registry.npmjs.org/readable-stream/-/readable-stream-2.3.8.tgz> | Complete `package/LICENSE`, including both Node.js and Joyent notices |
+| `LICENSES/readable-stream-3.6.2-LICENSE.txt` | <https://registry.npmjs.org/readable-stream/-/readable-stream-3.6.2.tgz> | Complete `package/LICENSE`; verified identical to 2.3.8 before copying |
+
+The four Rust versions are resolved from Bun's pinned Cargo lockfile and
+declared by its runtime manifest; the JavaScript versions occur in the
+pinned fallback lockfile. Collection does not prove runtime retention,
+generated-code attribution coverage, or complete package/dependency closure.
+The enum-map excerpt covers only `src/lib.rs` attributions, not all source
+files' SPDX notices; its MIT template is not independently sufficient.
+Collecting MIT alternatives does not select a final licensing route.
+
+The npm buffer files establish exact-package grants only. They do **not**
+resolve the ancestry or complete license provenance of Bun's separate
+vendored `src/node-fallbacks/buffer.js`. Bun's own full MIT copyright,
+unmapped native inventory entries (including libbase64 and uucode),
+copied/ported-code notices, remaining WebKit/libarchive source-file notices,
+artifact inclusion, and corresponding-source/relink provision remain open.
+No reviewer approval, retention commitment, or publication is implied.
+
+## Transitive and native-evidence batch
+
+This batch adds 25 notice materials to the previous 81, for **106 upstream
+material files**. Seventeen additions compare exactly and eight compare with
+whitespace-only differences; the complete collection has **86 exact and 20
+whitespace-only** comparisons. No substantive wording difference was reported.
+The eight new formatting differences are:
+
+- `const_format_proc_macros-0.2.34-LICENSE-ZLIB.md`,
+  `konst-0.2.20-LICENSE-ZLIB.md` and
+  `konst_macro_rules-0.2.19-LICENSE-ZLIB.md`: added terminal newline.
+- `enumset_derive-0.14.0-LICENSE-MIT.txt`,
+  `string_decoder-1.1.1-LICENSE.txt` and
+  `string_decoder-1.3.0-LICENSE.txt`: omitted terminal blank line.
+- `stream-http-3.2.0-LICENSE.txt`: removed trailing spaces from license lines
+  and added a terminal newline.
+- `subtle-2.6.1-LICENSE.txt`: removed one trailing space on the last line.
+
+All these filenames are under `LICENSES/`. They are not byte-identical
+upstream copies. Original, selected and local bytes remain separately hashed.
+
+### Exact package members
+
+The catalog records complete immutable archive URLs and local filenames.
+For the Rust rows, the archive is
+`https://static.crates.io/crates/<name>/<name>-<version>.crate`;
+members below are relative to `<name>-<version>/`. For npm rows it is
+`https://registry.npmjs.org/<name>/-/<name>-<version>.tgz`;
+the member is `package/LICENSE`. Archives are inspected in memory, never
+executed or represented as delivered corresponding source.
+
+| Package | Version | Complete member or bounded excerpt |
+| --- | --- | --- |
+| digest | 0.10.7 | `LICENSE-MIT` |
+| keccak | 0.1.6 | `LICENSE-MIT` |
+| blowfish | 0.9.1 | `LICENSE-MIT` |
+| subtle | 2.6.1 | `LICENSE`, BSD-3-Clause |
+| zeroize | 1.8.2 | `LICENSE-MIT` |
+| base64 | 0.22.1 | `LICENSE-MIT` |
+| const_format_proc_macros | 0.2.34 | `LICENSE-ZLIB.md` |
+| konst | 0.2.20 | `LICENSE-ZLIB.md` |
+| konst_macro_rules | 0.2.19 | `LICENSE-ZLIB.md` |
+| enum-map-derive | 0.17.0 | `LICENSES/MIT.txt` plus separate lines 1–7 of `src/lib.rs` |
+| enumset_derive | 0.14.0 | `LICENSE-MIT` |
+| strum_macros | 0.26.4 | `LICENSE` |
+| thiserror-impl | 2.0.18 | `LICENSE-MIT` |
+| browserify-zlib | 0.2.0 | npm license, including its additional Node grants |
+| events | 3.3.0 | npm license |
+| process | 0.11.10 | npm license |
+| stream-http | 3.2.0 | npm license |
+| string_decoder | 1.1.1 and 1.3.0 | Both npm licenses, including both Node grants |
+| safe-buffer | 5.1.2 and 5.2.1 | Both npm licenses |
+| util | 0.12.5 | npm license |
+
+The enum-map-derive template is preserved without replacing its placeholders;
+the separate SPDX block does not complete its source-file attribution audit.
+The thiserror-impl text is retained without inventing a copyright line.
+These exact-package grants do not prove generated-code retention or complete
+target-filtered dependency closure, and do not resolve Bun's vendored buffer.
+
+### Native additions and documentary source scope
+
+`LICENSES/libuv-posix-origin-LICENSE.txt` is the complete `LICENSE` at
+<https://raw.githubusercontent.com/libuv/libuv/bb706f5fe71827f667f0bce532e95ce0698a498d/LICENSE>.
+That pin is stated by Bun's copied-header README; it is distinct from the
+Windows library pin and does not establish complete POSIX header coverage.
+
+`LICENSES/libarchive-ppmd7-NOTICE.txt` is the first complete comment in
+<https://raw.githubusercontent.com/libarchive/libarchive/27cbc7827172698143e440801fc0ba39ccb4f1f5/libarchive/archive_ppmd7.c>,
+with a terminal newline. Its public-domain statement is preserved without
+asserting an automatic mandatory binary notice.
+
+The catalog now has **132 analysis inputs**: the earlier 28 plus 11 documentary
+inputs and all 93 `.c` files in the pinned libarchive definition's POSIX
+`SOURCES` list. Documentary inputs preserve the Bun license page, current and
+vendoring-commit buffer implementations, five copied-code attribution sources,
+the libuv header README, CI image pins, and SQLite lines 1–47 (including its
+blessing). Full source inputs are evidence objects, not new license files.
+
+The source-scope report verifies exact membership against the acquired build
+definition. It does not cover every included header, patch, generated input,
+Windows source, or retained machine-code region. In particular, varied
+copyright statements in acquired libarchive sources still need reconciliation
+into final accompanying notices. WebKit's JavaScriptCore/WTF/bmalloc audit
+and native artifact inclusion remain open.
+
 ## Locally authored documentation
 
 `DEPENDENCY-NOTICES.md`, `SOURCE-PROVISION.md`, and this provenance document
