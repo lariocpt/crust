@@ -1,7 +1,8 @@
 name: Release
 
 # Immutable assets precede npm launchers. Site precedes dependent editions.
-# No publication occurs without the exact reviewed website and Bun materials.
+# Runtime-bearing editions require reviewed website and Bun materials.
+# Runtime-free Bun-native publication is independent.
 on:
   push:
     tags: ["v*"]
@@ -16,12 +17,33 @@ permissions:
   packages: write
 
 jobs:
+  identity:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+      commit: ${{ steps.resolve.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Resolve existing release tag once
+        id: resolve
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#v}"
+          [[ "$TAG" == v* && "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
+          git fetch --no-tags --depth=1 origin "refs/tags/$TAG:refs/tags/$TAG"
+          COMMIT="$(git rev-parse --verify "refs/tags/$TAG^{commit}")"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
+
   test:
+    needs: identity
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ needs.identity.outputs.commit }}
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: "1.4.4"
@@ -29,6 +51,109 @@ jobs:
       - run: bun test
       - run: bun run typecheck
       - run: bun run check
+
+  bun-package:
+    needs: [identity, test]
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.identity.outputs.version }}
+      commit: ${{ steps.identity.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.identity.outputs.commit }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - name: Validate and stamp Bun-native identity
+        id: identity
+        env:
+          VERSION: ${{ needs.identity.outputs.version }}
+          COMMIT: ${{ needs.identity.outputs.commit }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$COMMIT"
+          test "$(bun -e 'console.log((await Bun.file("package.json").json()).version)')" = "$VERSION"
+          bun -e 'const p=await Bun.file("package.json").json(); p.gitCommit=process.env.COMMIT; await Bun.write("package.json",JSON.stringify(p,null,2)+"\n")'
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
+      - name: Build once and pack once
+        run: |
+          set -euo pipefail
+          bun run build:bun
+          (cd out/crust-bun && bun pm pack --ignore-scripts --filename ../crust-bun.tgz)
+      - name: Verify the exact publishable tarball offline
+        env:
+          CRUST_BUN_TEST_TARBALL: ${{ github.workspace }}/out/crust-bun.tgz
+        run: bun test tests/bun-distribution.test.ts tests/site-runtime.test.ts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bun-native-package
+          path: out/crust-bun.tgz
+          if-no-files-found: error
+      - name: Report verification
+        run: echo "Bun-native verified independently; runtime-bearing readiness is unchanged." >> "$GITHUB_STEP_SUMMARY"
+
+  bun-npm:
+    needs: bun-package
+    runs-on: ubuntu-latest
+    concurrency:
+      group: bun-native-npm
+      queue: max
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.bun-package.outputs.commit }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          registry-url: https://registry.npmjs.org
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - uses: actions/download-artifact@v4
+        with:
+          name: bun-native-package
+          path: out
+      - name: Publish verified tarball or verify immutable retry
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: bun utils/publish-bun-package.ts out/crust-bun.tgz '${{ needs.bun-package.outputs.version }}' '${{ needs.bun-package.outputs.commit }}' https://registry.npmjs.org
+      - name: Report publication
+        run: echo "Bun-native npm publication succeeded; this does not approve loaded/compiled redistribution." >> "$GITHUB_STEP_SUMMARY"
+
+  bun-mirror:
+    needs: [bun-package, bun-npm]
+    runs-on: ubuntu-latest
+    concurrency:
+      group: bun-native-mirror
+      queue: max
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.bun-package.outputs.commit }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          registry-url: https://npm.pkg.github.com
+          scope: "@lariocpt"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - uses: actions/download-artifact@v4
+        with:
+          name: bun-native-package
+          path: out
+      - name: Mirror the same verified tarball
+        env:
+          NODE_AUTH_TOKEN: ${{ github.token }}
+        run: bun utils/publish-bun-package.ts out/crust-bun.tgz '${{ needs.bun-package.outputs.version }}' '${{ needs.bun-package.outputs.commit }}' https://npm.pkg.github.com
 
   readiness:
     needs: test
@@ -233,7 +358,6 @@ jobs:
           set -euo pipefail
           export COMMIT="$(git rev-parse HEAD)"
           bun -e 'const p=await Bun.file("package.json").json(); p.version=process.env.VERSION; p.gitCommit=process.env.COMMIT; await Bun.write("package.json",JSON.stringify(p,null,2)+"\n")'
-          bun run build:bun
           bun packages/crust-loaded/stage-npm.ts
           for variant in core mongo; do
             destination="out/npm-$variant"
@@ -246,8 +370,7 @@ jobs:
                if $variant=="mongo" then .crust.variant="mongo" else del(.crust.variant) end' \
               npm/package.json > "$destination/package.json"
           done
-          test "$(bun out/crust-bun/dist/crust.js --version)" = "crust $VERSION"
-          for dir in packages/site out/npm-core out/npm-mongo out/crust-bun out/npm-loaded; do
+          for dir in packages/site out/npm-core out/npm-mongo out/npm-loaded; do
             npm pack "./$dir" --dry-run --ignore-scripts
           done
       - name: Publish site dependency before native and loaded
@@ -267,7 +390,7 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           set -euo pipefail
-          for dir in out/npm-core out/npm-mongo out/crust-bun out/npm-loaded; do
+          for dir in out/npm-core out/npm-mongo out/npm-loaded; do
             name=$(node -p "require('./$dir/package.json').name")
             version=$(node -p "require('./$dir/package.json').version")
             tag=latest; case "$version" in *-*) tag=next ;; esac
@@ -281,7 +404,7 @@ jobs:
         run: |
           set -euo pipefail
           npm config set //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
-          for dir in out/npm-core out/npm-mongo out/crust-bun out/npm-loaded; do
+          for dir in out/npm-core out/npm-mongo out/npm-loaded; do
             name=$(node -p "require('./$dir/package.json').name")
             version=$(node -p "require('./$dir/package.json').version")
             tag=latest; case "$version" in *-*) tag=next ;; esac

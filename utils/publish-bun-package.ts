@@ -1,0 +1,159 @@
+import { createHash } from "node:crypto";
+
+export const BUN_PACKAGE = "@lariocpt/crust-bun";
+
+function parseVersion(version: string): { core: bigint[]; pre: string[] } {
+  const match =
+    /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/.exec(
+      version,
+    );
+  if (!match) throw new Error(`invalid release version: ${version}`);
+  const pre = match[4]?.split(".") ?? [];
+  if (pre.some((part) => /^\d+$/.test(part) && part.length > 1 && part.startsWith("0"))) {
+    throw new Error(`invalid release version: ${version}`);
+  }
+  return { core: match.slice(1, 4).map((part) => BigInt(part)), pre };
+}
+
+export function shouldPromote(version: string, current: unknown): boolean {
+  const candidate = parseVersion(version);
+  if (current === undefined) return true;
+  if (typeof current !== "string") throw new Error("invalid registry channel version");
+  const existing = parseVersion(current);
+  for (let i = 0; i < 3; i++) {
+    if (candidate.core[i] !== existing.core[i]) return candidate.core[i] > existing.core[i];
+  }
+  if (!candidate.pre.length || !existing.pre.length) {
+    return !candidate.pre.length && existing.pre.length > 0;
+  }
+  for (let i = 0; i < Math.max(candidate.pre.length, existing.pre.length); i++) {
+    const a = candidate.pre[i];
+    const b = existing.pre[i];
+    if (a === undefined) return false;
+    if (b === undefined) return true;
+    if (a === b) continue;
+    const numericA = /^\d+$/.test(a);
+    const numericB = /^\d+$/.test(b);
+    if (numericA && numericB) return BigInt(a) > BigInt(b);
+    if (numericA !== numericB) return !numericA;
+    return a > b;
+  }
+  return false;
+}
+
+export function checkExisting(
+  metadata: {
+    name?: string;
+    version?: string;
+    gitCommit?: string;
+    dist?: { integrity?: string };
+  },
+  version: string,
+  commit: string,
+  integrity: string,
+): void {
+  if (
+    metadata.name !== BUN_PACKAGE ||
+    metadata.version !== version ||
+    metadata.gitCommit !== commit ||
+    metadata.dist?.integrity !== integrity
+  ) {
+    throw new Error("existing publication differs from the verified package; refusing replacement");
+  }
+}
+
+export function isMissingVersion(stdout: string): boolean {
+  try {
+    return JSON.parse(stdout).error?.code === "E404";
+  } catch {
+    return false;
+  }
+}
+
+type NpmRunner = (args: string[]) => Promise<{ stdout: string; stderr: string; code: number }>;
+
+const runNpm: NpmRunner = async (args) => {
+  const proc = Bun.spawn(["npm", ...args], {
+    stdout: "pipe",
+    stderr: "pipe",
+    env: { ...process.env, CI: "1" },
+  });
+  const [stdout, stderr, code] = await Promise.all([
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+    proc.exited,
+  ]);
+  return { stdout, stderr, code };
+};
+
+export async function publishBunPackage(
+  archive: string,
+  version: string,
+  commit: string,
+  registry: string,
+  npm: NpmRunner = runNpm,
+): Promise<void> {
+  if (
+    !/^[0-9a-f]{40}$/.test(commit) ||
+    !["https://registry.npmjs.org", "https://npm.pkg.github.com"].includes(registry)
+  ) {
+    throw new Error("invalid release identity or registry");
+  }
+  parseVersion(version);
+  if (!process.env.NODE_AUTH_TOKEN) throw new Error("publication token is required");
+  const bytes = await Bun.file(archive).arrayBuffer();
+  const integrity = `sha512-${createHash("sha512").update(Buffer.from(bytes)).digest("base64")}`;
+  const view = await npm(["view", `${BUN_PACKAGE}@${version}`, "--json", "--registry", registry]);
+  if (view.code === 0) {
+    checkExisting(JSON.parse(view.stdout), version, commit, integrity);
+    console.log(`Verified existing immutable ${BUN_PACKAGE}@${version} on ${registry}`);
+  } else {
+    // Authentication, connectivity and malformed responses must never mean "not published".
+    if (!isMissingVersion(view.stdout)) {
+      throw new Error(`registry lookup failed: ${view.stderr || view.stdout}`);
+    }
+    const publish = await npm([
+      "publish",
+      archive,
+      "--ignore-scripts",
+      "--access",
+      "public",
+      "--tag",
+      `release-${version}`,
+      "--registry",
+      registry,
+    ]);
+    if (publish.code !== 0) throw new Error(`npm publication failed: ${publish.stderr}`);
+  }
+  // The caller must serialize this read/compare/write per package and registry.
+  const channel = version.includes("-") ? "next" : "latest";
+  const tags = await npm(["view", BUN_PACKAGE, "dist-tags", "--json", "--registry", registry]);
+  if (tags.code !== 0) throw new Error(`channel lookup failed: ${tags.stderr || tags.stdout}`);
+  const channels = JSON.parse(tags.stdout);
+  if (!channels || typeof channels !== "object" || Array.isArray(channels)) {
+    throw new Error("invalid registry channel map");
+  }
+  if (shouldPromote(version, channels[channel])) {
+    const promote = await npm([
+      "dist-tag",
+      "add",
+      `${BUN_PACKAGE}@${version}`,
+      channel,
+      "--registry",
+      registry,
+    ]);
+    if (promote.code !== 0) throw new Error(`channel promotion failed: ${promote.stderr}`);
+    console.log(`Advanced ${channel} to ${version} on ${registry}`);
+  } else {
+    console.log(`Preserved ${channel}=${channels[channel]} on ${registry}`);
+  }
+}
+
+if (import.meta.main) {
+  const args = process.argv.slice(2);
+  const [archive, version, commit, registry] = args;
+  if (args.length !== 4 || !archive || !version || !commit || !registry) {
+    throw new Error("usage: publish-bun-package.ts ARCHIVE VERSION COMMIT REGISTRY");
+  }
+  await publishBunPackage(archive, version, commit, registry);
+}

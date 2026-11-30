@@ -137,12 +137,43 @@ User project imports remain project-owned; loaded Mongo injection is builtin-onl
 
 ## Publication ordering and readiness
 
-Both public and LAN pipelines require:
+For runtime-bearing editions, both public and LAN pipelines require:
 
 1. Successful tests and artifact checks.
 2. Approved website commit and Bun redistribution materials.
 3. Published binary/loaded archive before its npm wrapper.
 4. Published compatible `@crust/site` before dependent editions.
+
+Public Bun-native publication is independent: `identity` → `test` → `bun-package` →
+`bun-npm` → `bun-mirror`. It does not distribute Bun and does not depend on
+the website/runtime-material readiness job, loaded builds, or a binary release.
+The optional project site peer is not auto-installed or published by this chain.
+LAN publication behavior is unchanged.
+
+`identity` requires an existing `refs/tags/v...` tag, including on manual dispatch.
+It resolves that tag once; tests and Bun-native packaging check out the same
+immutable commit. A similarly named branch cannot stand in for a release tag.
+
+`bun-package` validates the tag/version, stamps the source commit, builds and
+packs once, and runs the consumer tests against that exact tarball using
+`CRUST_BUN_TEST_TARBALL`. Required third-party notices still apply to any
+incorporated code. The npm and mirror jobs consume the verified archive.
+Retries accept existing versions only on matching name, version, source commit
+and SHA-512 archive integrity; lookup errors other than explicit E404 fail.
+Each registry serializes Bun-native publication across versions. New versions
+are first published under `release-<version>`; `latest` (stable) or `next`
+(prerelease) advances only when the candidate has higher SemVer precedence.
+Both publication jobs use `queue: max` with `cancel-in-progress: false`:
+up to 100 pending jobs can wait per registry without replacing earlier pending
+jobs; arrivals beyond that capacity are canceled by GitHub. Queue arrival order
+is not version order, so the SemVer promotion check remains required.
+Older versions can be published without moving a channel backward. Retries
+also attempt any unfinished promotion after verifying existing package bytes.
+This lock coordinates this workflow, not independent external publishers.
+The mirror can be retried
+separately after npmjs succeeds. Check individual job outcomes: Bun-native
+availability neither implies loaded/compiled availability nor approves runtime
+redistribution.
 
 `utils/release-readiness.ts` requires a clean website checkout at the exact
 approved full SHA, edition documentation, and successful website build,
@@ -163,13 +194,14 @@ and bundled-component notices and satisfy applicable source/relink obligations.
 The gate checks evidence structure and integrity, not legal sufficiency.
 Synthetic test fixtures are not redistribution approval.
 
-The public workflow builds Linux/macOS x64/arm64 archives on native runners,
-uploads binary/archive assets with checksums, then publishes packages.
+The public runtime-bearing chain builds Linux/macOS x64/arm64 archives on native
+runners, uploads binary/archive assets with checksums, then publishes wrappers.
 LAN currently builds linux-x64 and verifies the exact published archive row
 and downloaded checksum before releasing its wrapper.
 
 Missing website updates, approved commits, legal materials or external
-publisher support block release. Never remove a gate to make publishing green.
+publisher support block the runtime-bearing release chain. Its gates remain
+required; independent Bun-native success does not bypass or satisfy them.
 Jenkins shell blocks are Groovy triple-single-quoted: escape backslashes and
 validate the decoded shell. Sibling containers accessing LAN npm need
 `--add-host npm.in.drlario.org:host-gateway`.

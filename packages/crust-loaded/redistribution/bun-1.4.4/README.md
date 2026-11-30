@@ -22,6 +22,13 @@ loaded edition's Bun redistribution review. It does not authorize redistribution
 Crust's own root MIT license remains separate. These texts do not relicense
 Bun, WebKit, dependencies, or their copyright holders' work.
 
+## Collection tooling
+
+The internal [collector and reconciliation workflow](../../../../utils/redistribution/README.md)
+reproduces pinned material selections, preserves upstream bytes and reports
+candidate dependency/notice gaps. All results remain draft and unapproved;
+collection success does not complete the review work below or create `review.json`.
+
 ## Pinned sources
 
 - Bun tag: `bun-v1.4.4`.

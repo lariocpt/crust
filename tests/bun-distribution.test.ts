@@ -55,15 +55,18 @@ async function cli(
 
 beforeAll(async () => {
   dir = realpathSync(await mkdtemp(join(tmpdir(), "crust-bun-package-")));
-  stage = await buildBunPackage(join(dir, "stage"));
   project = join(dir, "consumer");
   await mkdir(project);
-  const tarball = join(dir, "crust-bun.tgz");
-  const packed = await run(
-    [process.execPath, "pm", "pack", "--ignore-scripts", "--filename", tarball],
-    { cwd: stage },
-  );
-  expect(packed.code).toBe(0);
+  const tarball = process.env.CRUST_BUN_TEST_TARBALL ?? join(dir, "crust-bun.tgz");
+  if (!process.env.CRUST_BUN_TEST_TARBALL) {
+    stage = await buildBunPackage(join(dir, "stage"));
+    const packed = await run(
+      [process.execPath, "pm", "pack", "--ignore-scripts", "--filename", tarball],
+      { cwd: stage },
+    );
+    expect(packed.code).toBe(0);
+  }
+  expect(await Bun.file(tarball).exists()).toBe(true);
   await Bun.write(
     join(project, "package.json"),
     JSON.stringify({

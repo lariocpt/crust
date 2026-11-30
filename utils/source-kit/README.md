@@ -2,6 +2,10 @@
 
 Internal, zero-dependency Bun tooling for the [source-kit delivery design](../../kavia-docs/CodeWiki/Specs/DetailedDesigns/bun-source-kit-delivery.md). This is not a source-kit assembler, build runner, legal approval system, or publication gate wired into CI.
 
+The separate [redistribution collector/reconciler](../redistribution/README.md)
+acquires pinned notice and dependency-analysis inputs as unapproved review data.
+It does not acquire the complete corresponding-source closure or replace this validator.
+
 ## Commands
 
 Run from the repository root:
