@@ -129,8 +129,14 @@ export async function publishBunPackage(
   }
   // The caller must serialize this read/compare/write per package and registry.
   const channel = version.includes("-") ? "next" : "latest";
-  const tags = await npm(["view", BUN_PACKAGE, "dist-tags", "--json", "--registry", registry]);
+  let tags = await npm(["view", BUN_PACKAGE, "dist-tags", "--json", "--registry", registry]);
   if (tags.code !== 0) throw new Error(`channel lookup failed: ${tags.stderr || tags.stdout}`);
+  // GitHub Packages can omit dist-tags from its package metadata even after
+  // accepting publication. Query the actual dist-tag endpoint in that case.
+  if (!tags.stdout.trim()) {
+    tags = await npm(["dist-tag", "ls", BUN_PACKAGE, "--json", "--registry", registry]);
+    if (tags.code !== 0) throw new Error(`channel lookup failed: ${tags.stderr || tags.stdout}`);
+  }
   const channels = JSON.parse(tags.stdout);
   if (!channels || typeof channels !== "object" || Array.isArray(channels)) {
     throw new Error("invalid registry channel map");

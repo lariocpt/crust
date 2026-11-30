@@ -186,6 +186,53 @@ test("publisher passes absolute local archive paths to npm on both registries", 
   }
 });
 
+test("empty metadata tags require a valid explicit dist-tag lookup before promotion", async () => {
+  const archive = new URL("../LICENSE", import.meta.url).pathname;
+  const original = process.env.NODE_AUTH_TOKEN;
+  process.env.NODE_AUTH_TOKEN = "test-only";
+  try {
+    for (const response of [
+      { code: 0, stdout: "{}", stderr: "" },
+      { code: 0, stdout: '{"latest":"9.0.0"}', stderr: "" },
+      { code: 1, stdout: "", stderr: "unauthorized" },
+      { code: 0, stdout: "", stderr: "" },
+      { code: 0, stdout: "null", stderr: "" },
+    ]) {
+      const calls: string[][] = [];
+      const run = publishBunPackage(
+        archive,
+        "0.4.2",
+        "a".repeat(40),
+        "https://npm.pkg.github.com",
+        async (args) => {
+          calls.push(args);
+          if (args[0] === "view" && args[1] === `${BUN_PACKAGE}@0.4.2`) {
+            return { code: 1, stdout: '{"error":{"code":"E404"}}', stderr: "" };
+          }
+          if (args[0] === "dist-tag" && args[1] === "ls") return response;
+          return { code: 0, stdout: "", stderr: "" };
+        },
+      );
+      if (response.code === 0 && response.stdout.startsWith("{")) await run;
+      else await expect(run).rejects.toThrow();
+      expect(calls.find((args) => args[0] === "dist-tag" && args[1] === "ls")).toEqual([
+        "dist-tag",
+        "ls",
+        BUN_PACKAGE,
+        "--json",
+        "--registry",
+        "https://npm.pkg.github.com",
+      ]);
+      expect(calls.some((args) => args[0] === "dist-tag" && args[1] === "add")).toBe(
+        response.stdout === "{}",
+      );
+    }
+  } finally {
+    if (original === undefined) delete process.env.NODE_AUTH_TOKEN;
+    else process.env.NODE_AUTH_TOKEN = original;
+  }
+});
+
 test("Bun-native publication pins identity, serializes channels and preserves runtime gates", async () => {
   const workflow = Bun.YAML.parse(
     await Bun.file(new URL("../.github/workflows/release.yml", import.meta.url)).text(),

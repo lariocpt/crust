@@ -95,6 +95,10 @@ jobs:
           name: recovery-verified-packages
           path: out
       - run: python3 utils/verify-publication-recovery.py native out/native/crust-bun.tgz
+      - name: Verify npm publisher identity
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm whoami --registry https://registry.npmjs.org
       - name: Publish original native tarball to npm
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
