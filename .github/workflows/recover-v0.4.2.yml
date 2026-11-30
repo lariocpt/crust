@@ -132,6 +132,18 @@ jobs:
           name: recovery-verified-packages
           path: out
       - run: python3 utils/verify-publication-recovery.py native out/native/crust-bun.tgz
+      - name: Inspect existing GitHub package metadata
+        env:
+          NODE_AUTH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          npm view '@lariocpt/crust-bun@0.4.2' --json --registry https://npm.pkg.github.com |
+            jq '{name,version,gitCommit,integrity:.dist.integrity,shasum:.dist.shasum}'
+      - name: Inspect GitHub package visibility
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api users/lariocpt/packages/npm/crust-bun --jq '{name,visibility,html_url,repository:.repository.full_name}'
       - name: Publish the same native tarball to GitHub Packages
         env:
           NODE_AUTH_TOKEN: ${{ github.token }}
