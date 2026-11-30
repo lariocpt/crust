@@ -1,0 +1,167 @@
+name: Recover runtime-free v0.4.2 packages
+
+on:
+  push:
+    branches: ["release/recover-v0.4.2"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  RELEASE_COMMIT: e162bdd919d3f231775381f9696450bb7fb9020b
+  RELEASE_RUN: "46428349165"
+  NATIVE_ARTIFACT: "15382612356"
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          ref: e162bdd919d3f231775381f9696450bb7fb9020b
+          path: release-source
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - name: Test recovery safeguards
+        run: |
+          set -euo pipefail
+          bun test --no-env-file --config=/dev/null tests/publication-recovery.test.ts tests/bun-publication.test.ts tests/release-readiness.test.ts
+          PYTHONDONTWRITEBYTECODE=1 python3 utils/test_publication_recovery.py
+      - name: Require the original successful test and consumer jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git -C release-source rev-parse HEAD)" = "$RELEASE_COMMIT"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RELEASE_RUN" |
+            jq -e --arg commit "$RELEASE_COMMIT" '.head_sha == $commit and .event == "push" and .head_branch == "v0.4.2"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RELEASE_RUN/jobs?per_page=100" |
+            jq -e '[.jobs[] | select(.name == "test" or .name == "bun-package") | select(.conclusion == "success")] | length == 2'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$NATIVE_ARTIFACT" |
+            jq -e --arg commit "$RELEASE_COMMIT" --argjson run "$RELEASE_RUN" '.expired == false and .name == "bun-native-package" and .workflow_run.id == $run and .workflow_run.head_sha == $commit and .digest == "sha256:083b9b3ce0258b65cec3ff41a3acd3c841e12dd3a321493bdcba94437d83f28f"'
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: "15382612356"
+          run-id: "46428349165"
+          github-token: ${{ github.token }}
+          path: out/native
+          merge-multiple: true
+      - name: Verify original native bytes and pack unchanged site source
+        run: |
+          set -euo pipefail
+          python3 utils/verify-publication-recovery.py native out/native/crust-bun.tgz
+          npm pack ./release-source/packages/site --ignore-scripts --pack-destination out
+          python3 utils/verify-publication-recovery.py site out/crust-site-0.4.2.tgz release-source
+      - uses: actions/upload-artifact@v4
+        with:
+          name: recovery-verified-packages
+          path: |
+            out/native/crust-bun.tgz
+            out/crust-site-0.4.2.tgz
+          if-no-files-found: error
+      - name: Summarize scope
+        run: echo "Only runtime-free native and site packages. No compiled/loaded releases, launchers, tag changes, or redistribution approval." >> "$GITHUB_STEP_SUMMARY"
+
+  native-npm:
+    needs: verify
+    runs-on: ubuntu-latest
+    concurrency:
+      group: bun-native-npm
+      queue: max
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          registry-url: https://registry.npmjs.org
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - uses: actions/download-artifact@v4
+        with:
+          name: recovery-verified-packages
+          path: out
+      - run: python3 utils/verify-publication-recovery.py native out/native/crust-bun.tgz
+      - name: Publish original native tarball to npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: bun --no-env-file --config=/dev/null utils/publish-bun-package.ts out/native/crust-bun.tgz 0.4.2 "$RELEASE_COMMIT" https://registry.npmjs.org
+
+  native-github:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+    concurrency:
+      group: bun-native-mirror
+      queue: max
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          registry-url: https://npm.pkg.github.com
+          scope: "@lariocpt"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - uses: actions/download-artifact@v4
+        with:
+          name: recovery-verified-packages
+          path: out
+      - run: python3 utils/verify-publication-recovery.py native out/native/crust-bun.tgz
+      - name: Publish the same native tarball to GitHub Packages
+        env:
+          NODE_AUTH_TOKEN: ${{ github.token }}
+        run: bun --no-env-file --config=/dev/null utils/publish-bun-package.ts out/native/crust-bun.tgz 0.4.2 "$RELEASE_COMMIT" https://npm.pkg.github.com
+
+  site-npm:
+    needs: verify
+    runs-on: ubuntu-latest
+    concurrency:
+      group: site-npm
+      queue: max
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          ref: e162bdd919d3f231775381f9696450bb7fb9020b
+          path: release-source
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          registry-url: https://registry.npmjs.org
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - uses: actions/download-artifact@v4
+        with:
+          name: recovery-verified-packages
+          path: out
+      - run: python3 utils/verify-publication-recovery.py site out/crust-site-0.4.2.tgz release-source
+      - name: Publish verified site package independently
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: bun --no-env-file --config=/dev/null utils/publish-site-recovery.ts out/crust-site-0.4.2.tgz
