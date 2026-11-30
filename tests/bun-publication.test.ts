@@ -6,6 +6,7 @@ import { isAbsolute, join, relative, resolve } from "node:path";
 import {
   BUN_PACKAGE,
   checkExisting,
+  checkRegistryExisting,
   isMissingVersion,
   publishBunPackage,
   shouldPromote,
@@ -29,6 +30,90 @@ test("publication retries require exact name, version, commit and archive integr
   ]) {
     expect(() => verify(value)).toThrow("refusing replacement");
   }
+});
+
+test("GitHub stripped commit metadata requires exact checksum and embedded identity", async () => {
+  const commit = "a".repeat(40);
+  const manifest = { name: BUN_PACKAGE, version: "0.4.2", gitCommit: commit };
+  const metadata = {
+    name: BUN_PACKAGE,
+    version: "0.4.2",
+    dist: { integrity: "sha512-verified" },
+  };
+  let reads = 0;
+  const readManifest = async () => {
+    reads++;
+    return manifest;
+  };
+  await checkRegistryExisting(
+    metadata,
+    "0.4.2",
+    commit,
+    "sha512-verified",
+    "https://npm.pkg.github.com",
+    readManifest,
+  );
+  expect(reads).toBe(1);
+  for (const value of [
+    { ...metadata, name: "other" },
+    { ...metadata, version: "0.4.1" },
+    { ...metadata, gitCommit: "b".repeat(40) },
+    { ...metadata, dist: { integrity: "sha512-other" } },
+  ]) {
+    reads = 0;
+    await expect(
+      checkRegistryExisting(
+        value,
+        "0.4.2",
+        commit,
+        "sha512-verified",
+        "https://npm.pkg.github.com",
+        readManifest,
+      ),
+    ).rejects.toThrow("refusing replacement");
+    expect(reads).toBe(0);
+  }
+  for (const value of [
+    { ...manifest, name: "other" },
+    { ...manifest, version: "0.4.1" },
+    { ...manifest, gitCommit: "b".repeat(40) },
+    { name: BUN_PACKAGE, version: "0.4.2" },
+  ]) {
+    await expect(
+      checkRegistryExisting(
+        metadata,
+        "0.4.2",
+        commit,
+        "sha512-verified",
+        "https://npm.pkg.github.com",
+        async () => value,
+      ),
+    ).rejects.toThrow("refusing replacement");
+  }
+  reads = 0;
+  await expect(
+    checkRegistryExisting(
+      metadata,
+      "0.4.2",
+      commit,
+      "sha512-verified",
+      "https://registry.npmjs.org",
+      readManifest,
+    ),
+  ).rejects.toThrow("refusing replacement");
+  expect(reads).toBe(0);
+  await expect(
+    checkRegistryExisting(
+      metadata,
+      "0.4.2",
+      commit,
+      "sha512-verified",
+      "https://npm.pkg.github.com",
+      async () => {
+        throw new Error("unreadable archive");
+      },
+    ),
+  ).rejects.toThrow("unreadable archive");
 });
 
 test("registry failures are not mistaken for absent versions", () => {

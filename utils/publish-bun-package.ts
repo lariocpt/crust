@@ -71,6 +71,44 @@ export function isMissingVersion(stdout: string): boolean {
   }
 }
 
+export async function checkRegistryExisting(
+  metadata: Parameters<typeof checkExisting>[0],
+  version: string,
+  commit: string,
+  integrity: string,
+  registry: string,
+  readManifest: () => Promise<{ name?: string; version?: string; gitCommit?: string }>,
+): Promise<void> {
+  if (registry === "https://npm.pkg.github.com" && metadata.gitCommit === undefined) {
+    // GitHub strips custom manifest fields. An exact archive digest proves the
+    // registry serves these same bytes; verify their embedded identity too.
+    checkExisting({ ...metadata, gitCommit: commit }, version, commit, integrity);
+    const manifest = await readManifest();
+    checkExisting({ ...manifest, dist: { integrity } }, version, commit, integrity);
+    return;
+  }
+  checkExisting(metadata, version, commit, integrity);
+}
+
+async function readArchiveManifest(archive: string) {
+  // Read only the named member to stdout; never extract files to the worktree.
+  const proc = Bun.spawn(["tar", "-xOzf", archive, "--", "package/package.json"], {
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [stdout, stderr, code] = await Promise.all([
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+    proc.exited,
+  ]);
+  if (code !== 0) throw new Error(`cannot verify archive manifest: ${stderr}`);
+  const manifest = JSON.parse(stdout);
+  if (!manifest || typeof manifest !== "object" || Array.isArray(manifest)) {
+    throw new Error("invalid archive manifest");
+  }
+  return manifest as { name?: string; version?: string; gitCommit?: string };
+}
+
 type NpmRunner = (args: string[]) => Promise<{ stdout: string; stderr: string; code: number }>;
 
 const runNpm: NpmRunner = async (args) => {
@@ -107,7 +145,9 @@ export async function publishBunPackage(
   const integrity = `sha512-${createHash("sha512").update(Buffer.from(bytes)).digest("base64")}`;
   const view = await npm(["view", `${BUN_PACKAGE}@${version}`, "--json", "--registry", registry]);
   if (view.code === 0) {
-    checkExisting(JSON.parse(view.stdout), version, commit, integrity);
+    await checkRegistryExisting(JSON.parse(view.stdout), version, commit, integrity, registry, () =>
+      readArchiveManifest(archivePath),
+    );
     console.log(`Verified existing immutable ${BUN_PACKAGE}@${version} on ${registry}`);
   } else {
     // Authentication, connectivity and malformed responses must never mean "not published".

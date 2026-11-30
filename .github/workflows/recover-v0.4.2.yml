@@ -99,6 +99,13 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: npm whoami --registry https://registry.npmjs.org
+      - name: Inspect npm publication access
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          npm access list packages --json --registry https://registry.npmjs.org |
+            jq 'with_entries(select(.key | startswith("@lariocpt/") or startswith("@crust/")))'
       - name: Publish original native tarball to npm
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
@@ -148,6 +155,10 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ github.token }}
         run: bun --no-env-file --config=/dev/null utils/publish-bun-package.ts out/native/crust-bun.tgz 0.4.2 "$RELEASE_COMMIT" https://npm.pkg.github.com
+      - name: Verify GitHub registry channels
+        env:
+          NODE_AUTH_TOKEN: ${{ github.token }}
+        run: npm dist-tag ls '@lariocpt/crust-bun' --json --registry https://npm.pkg.github.com
 
   site-npm:
     needs: verify
