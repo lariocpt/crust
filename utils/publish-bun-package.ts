@@ -111,6 +111,32 @@ async function readArchiveManifest(archive: string) {
 
 type NpmRunner = (args: string[]) => Promise<{ stdout: string; stderr: string; code: number }>;
 
+export function parseRegistryChannels(stdout: string, allowText = false): Record<string, string> {
+  let channels: unknown;
+  try {
+    channels = JSON.parse(stdout);
+  } catch {
+    if (!allowText || !stdout.trim()) throw new Error("invalid registry channel map");
+    const parsed: Record<string, string> = Object.create(null);
+    for (const line of stdout.trim().split(/\r?\n/)) {
+      const match = /^([A-Za-z0-9][A-Za-z0-9._-]*): ([^\s]+)$/.exec(line);
+      if (!match || Object.hasOwn(parsed, match[1])) {
+        throw new Error("invalid registry channel map");
+      }
+      parsed[match[1]] = match[2];
+    }
+    channels = parsed;
+  }
+  if (!channels || typeof channels !== "object" || Array.isArray(channels)) {
+    throw new Error("invalid registry channel map");
+  }
+  for (const value of Object.values(channels)) {
+    if (typeof value !== "string") throw new Error("invalid registry channel version");
+    parseVersion(value);
+  }
+  return channels as Record<string, string>;
+}
+
 const runNpm: NpmRunner = async (args) => {
   const proc = Bun.spawn(["npm", ...args], {
     stdout: "pipe",
@@ -173,14 +199,12 @@ export async function publishBunPackage(
   if (tags.code !== 0) throw new Error(`channel lookup failed: ${tags.stderr || tags.stdout}`);
   // GitHub Packages can omit dist-tags from its package metadata even after
   // accepting publication. Query the actual dist-tag endpoint in that case.
-  if (!tags.stdout.trim()) {
+  const explicitTags = !tags.stdout.trim();
+  if (explicitTags) {
     tags = await npm(["dist-tag", "ls", BUN_PACKAGE, "--json", "--registry", registry]);
     if (tags.code !== 0) throw new Error(`channel lookup failed: ${tags.stderr || tags.stdout}`);
   }
-  const channels = JSON.parse(tags.stdout);
-  if (!channels || typeof channels !== "object" || Array.isArray(channels)) {
-    throw new Error("invalid registry channel map");
-  }
+  const channels = parseRegistryChannels(tags.stdout, explicitTags);
   if (shouldPromote(version, channels[channel])) {
     const promote = await npm([
       "dist-tag",

@@ -8,6 +8,7 @@ import {
   checkExisting,
   checkRegistryExisting,
   isMissingVersion,
+  parseRegistryChannels,
   publishBunPackage,
   shouldPromote,
 } from "../utils/publish-bun-package";
@@ -271,6 +272,30 @@ test("publisher passes absolute local archive paths to npm on both registries", 
   }
 });
 
+test("registry channels accept explicit npm text but reject ambiguous or malformed output", () => {
+  expect(parseRegistryChannels("{}")).toEqual({});
+  expect(parseRegistryChannels('{"latest":"0.4.2"}')).toEqual({ latest: "0.4.2" });
+  expect(
+    parseRegistryChannels("latest: 0.4.2\nnext: 0.4.3-rc.1\nrelease-0.4.2: 0.4.2\n", true),
+  ).toEqual({ latest: "0.4.2", next: "0.4.3-rc.1", "release-0.4.2": "0.4.2" });
+  expect(() => parseRegistryChannels("latest: 0.4.2")).toThrow();
+  for (const invalid of [
+    "",
+    "null",
+    "[]",
+    '"latest"',
+    '{"latest":null}',
+    '{"latest":"garbage"}',
+    "npm warning: unavailable",
+    "latest: 0.4.2\nlatest: 0.4.1",
+    "latest: 0.4.2\nunrecognized output",
+    "latest: 0.4.2 extra",
+    "latest: 01.4.2",
+  ]) {
+    expect(() => parseRegistryChannels(invalid, true)).toThrow();
+  }
+});
+
 test("empty metadata tags require a valid explicit dist-tag lookup before promotion", async () => {
   const archive = new URL("../LICENSE", import.meta.url).pathname;
   const original = process.env.NODE_AUTH_TOKEN;
@@ -279,6 +304,8 @@ test("empty metadata tags require a valid explicit dist-tag lookup before promot
     for (const response of [
       { code: 0, stdout: "{}", stderr: "" },
       { code: 0, stdout: '{"latest":"9.0.0"}', stderr: "" },
+      { code: 0, stdout: "release-0.4.2: 0.4.2\n", stderr: "" },
+      { code: 0, stdout: "latest: 9.0.0\nrelease-0.4.2: 0.4.2\n", stderr: "" },
       { code: 1, stdout: "", stderr: "unauthorized" },
       { code: 0, stdout: "", stderr: "" },
       { code: 0, stdout: "null", stderr: "" },
@@ -298,7 +325,7 @@ test("empty metadata tags require a valid explicit dist-tag lookup before promot
           return { code: 0, stdout: "", stderr: "" };
         },
       );
-      if (response.code === 0 && response.stdout.startsWith("{")) await run;
+      if (response.code === 0 && response.stdout && response.stdout !== "null") await run;
       else await expect(run).rejects.toThrow();
       expect(calls.find((args) => args[0] === "dist-tag" && args[1] === "ls")).toEqual([
         "dist-tag",
@@ -309,7 +336,8 @@ test("empty metadata tags require a valid explicit dist-tag lookup before promot
         "https://npm.pkg.github.com",
       ]);
       expect(calls.some((args) => args[0] === "dist-tag" && args[1] === "add")).toBe(
-        response.stdout === "{}",
+        response.code === 0 &&
+          (response.stdout === "{}" || response.stdout === "release-0.4.2: 0.4.2\n"),
       );
     }
   } finally {
