@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { resolve } from "node:path";
 
 export const BUN_PACKAGE = "@lariocpt/crust-bun";
 
@@ -101,7 +102,8 @@ export async function publishBunPackage(
   }
   parseVersion(version);
   if (!process.env.NODE_AUTH_TOKEN) throw new Error("publication token is required");
-  const bytes = await Bun.file(archive).arrayBuffer();
+  const archivePath = resolve(archive);
+  const bytes = await Bun.file(archivePath).arrayBuffer();
   const integrity = `sha512-${createHash("sha512").update(Buffer.from(bytes)).digest("base64")}`;
   const view = await npm(["view", `${BUN_PACKAGE}@${version}`, "--json", "--registry", registry]);
   if (view.code === 0) {
@@ -114,7 +116,7 @@ export async function publishBunPackage(
     }
     const publish = await npm([
       "publish",
-      archive,
+      archivePath,
       "--ignore-scripts",
       "--access",
       "public",

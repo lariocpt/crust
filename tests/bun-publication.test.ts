@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import {
   BUN_PACKAGE,
   checkExisting,
@@ -143,6 +143,42 @@ test("publisher stages new versions and retries promotion without republishing",
       ).rejects.toThrow();
       if (failure === "lookup") expect(calls.length).toBe(1);
       if (failure === "channel") expect(calls.some((args) => args[0] === "dist-tag")).toBe(false);
+    }
+  } finally {
+    if (originalToken === undefined) delete process.env.NODE_AUTH_TOKEN;
+    else process.env.NODE_AUTH_TOKEN = originalToken;
+  }
+});
+
+test("publisher passes absolute local archive paths to npm on both registries", async () => {
+  const archive = new URL("../LICENSE", import.meta.url).pathname;
+  const relativeArchive = relative(process.cwd(), archive);
+  expect(isAbsolute(relativeArchive)).toBe(false);
+  const originalToken = process.env.NODE_AUTH_TOKEN;
+  process.env.NODE_AUTH_TOKEN = "test-only-not-a-real-token";
+  try {
+    for (const registry of ["https://registry.npmjs.org", "https://npm.pkg.github.com"]) {
+      for (const input of [relativeArchive, `./${relativeArchive}`, archive]) {
+        const calls: string[][] = [];
+        await publishBunPackage(input, "0.4.2", "a".repeat(40), registry, async (args) => {
+          calls.push(args);
+          if (args[0] === "view" && args[1] === `${BUN_PACKAGE}@0.4.2`) {
+            return { code: 1, stderr: "", stdout: '{"error":{"code":"E404"}}' };
+          }
+          return { code: 0, stderr: "", stdout: "{}" };
+        });
+        expect(calls.find((args) => args[0] === "publish")).toEqual([
+          "publish",
+          resolve(input),
+          "--ignore-scripts",
+          "--access",
+          "public",
+          "--tag",
+          "release-0.4.2",
+          "--registry",
+          registry,
+        ]);
+      }
     }
   } finally {
     if (originalToken === undefined) delete process.env.NODE_AUTH_TOKEN;
