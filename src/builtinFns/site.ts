@@ -1,15 +1,8 @@
-// `site` — a redirect stub, shaped after the clean-binary mongo hint
-// (src/builtinFns/mongo.ts).
-//
-// The site generator is NOT part of the crust binary. It ships as the
-// `@crust/site` workspace package (packages/site), run under plain Bun:
-// `bunx @crust/site build`. A compiled Bun binary cannot resolve bare npm
-// specifiers from files OUTSIDE its own bundle (measured 2026-11-12, Bun
-// 1.4.3/1.4.4-canary — crust AGENTS.md), and a site's `site.config.ts` and
-// layouts are imported from disk at run time — so no binary variant can
-// carry the builder. Every build, clean or mongo, carries the stub instead,
-// and it behaves the same from source: the tool is a separate package, so
-// the answer is the redirect, everywhere.
+// `site` — shared argument parsing, with execution enabled only by the
+// native/loaded entries. Core source and compiled core/mongo keep the honest
+// redirect: compiled Bun cannot resolve arbitrary external npm trees.
+// Native execution and strict project-first selection live in siteRuntime.ts;
+// loaded is a private-runtime directory, NOT another compiled binary.
 //
 // The contract, pinned by tests/site.test.ts:
 //   - a valid invocation (`site`, `site build`, `site dev [configFile]`)
@@ -23,6 +16,7 @@
 // Mongo's hint uses the same exit-code convention: a loud message, exit 1.
 
 import { type FlagSpec, parseFlags } from "../args";
+import { runNativeSite, siteRuntime } from "../siteRuntime";
 
 /** What `site` prints on a valid invocation — the redirect itself. */
 export const SITE_REDIRECT_HINT =
@@ -36,8 +30,9 @@ export const siteUsage =
   "  command     build (render the site) or dev (dev server) — the only two subcommands\n" +
   "  configFile  optional site.config.ts (default: ./site.config.ts)\n" +
   "\n" +
-  "  this builtin is a redirect: site building lives in the @crust/site package,\n" +
-  "  not in the crust binary — bunx @crust/site build [configFile]\n";
+  "  native/loaded execute compatible project @crust/site; only loaded can use\n" +
+  "  bundled site when no project package is selected. No runtime installs.\n" +
+  "  compiled core/mongo redirect — bunx @crust/site build [configFile]\n";
 
 /**
  * The stub's CLI spec, also what `crust --check` validates against
@@ -87,8 +82,8 @@ export function checkSiteArgv(argv: string[]): string | null {
 /**
  * The tool entry point — `crust site …` from a shell (standaloneTools) and
  * the session builtin (builtins.ts) both land here, so the two spellings
- * cannot drift apart. Arguments are NOT env-expanded: the stub consumes no
- * value, it only checks the shape and redirects.
+ * cannot drift apart. Native/loaded select the config's project package;
+ * core source/compiled entries retain the redirect.
  */
 export async function runSiteTool(argv: string[]): Promise<number> {
   const parsed = parseSiteArgs(argv);
@@ -99,6 +94,23 @@ export async function runSiteTool(argv: string[]): Promise<number> {
   if (parsed.kind === "error") {
     process.stderr.write(`site: ${parsed.message}\n${siteUsage}`);
     return 2;
+  }
+  const runtime = siteRuntime();
+  if (runtime) {
+    if (!parsed.command) {
+      process.stderr.write(siteUsage);
+      return 2;
+    }
+    try {
+      return await runNativeSite(
+        parsed.command,
+        parsed.config ?? "./site.config.ts",
+        runtime.bundledSite,
+      );
+    } catch (error) {
+      process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+      return 1;
+    }
   }
   // A valid shape — and the stub's ONLY job is to say where the tool really
   // is. A bare `site` (no subcommand) gets the same redirect: naming the

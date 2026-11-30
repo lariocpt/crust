@@ -21,11 +21,15 @@ load pipelines below — all run through the released binary.
 `npm i -g @lariocpt/crust` installs a small launcher that downloads the same
 sha256-verified release binary (channels below).
 
+**Already using Bun?** `bun add -g @lariocpt/crust-bun` installs the same CLI as
+a JavaScript bundle on your existing Bun runtime — no embedded runtime, binary
+download, or postinstall hook. Requires Bun >= 1.4 on Linux or macOS.
+
 **Documentation:** https://lariocpt.github.io/crust-website/
 
 ## Install
 
-Either channel resolves the same prebuilt binary and verifies its published
+The standalone channels resolve the same prebuilt binary and verify its published
 sha256 before it is ever executable — no clone and no Bun on the target machine:
 
 ```bash
@@ -41,6 +45,60 @@ A **mongo variant** of the binary bundles the MongoDB driver so the `mongo`
 builtin works out of the box: `bash -s -- crust-mongo` on the installer, or
 `npm i -g @lariocpt/crust-mongo`. The clean default stays zero-dependency and
 points at the variant when `mongo` is used on it.
+
+### Bun-native distribution
+
+With **Bun >= 1.4** already installed and on `PATH`:
+
+```bash
+bun add -g @lariocpt/crust-bun
+crust --version
+crust -c 'range(1,3) | (n => n * 10)'
+```
+
+For a project-local CLI, use `bun add -d @lariocpt/crust-bun` and
+`bunx --bun --package @lariocpt/crust-bun crust --help`.
+This package has no runtime dependencies and needs no GitHub binary cache.
+Pipelines, the REPL, scripts, `crust mcp`, and `crust skills install` use the
+same source as the clean binary. User fixtures and `init.ts` can import
+project packages with transitive dependencies through normal Bun resolution;
+`mongo` can use a project-local `bun add mongodb` installation.
+
+### Loaded distribution
+
+`@lariocpt/crust-loaded` provides the CLI, a private pinned Bun, the site
+builder and MongoDB driver with their complete runtime dependencies. It
+does not include a MongoDB server. Its platform archive runs without
+system Bun, Node or npm; keep the complete directory and run `bin/crust`.
+The npm installation route needs npm/Node for installation only:
+
+```bash
+npm i -g @lariocpt/crust-loaded
+crust --build-info
+```
+
+The npm wrapper verifies and installs the same platform archive at install
+time, never on first command. If install scripts are disabled, follow the
+explicit installer instruction; commands fail instead of downloading.
+See [loaded installation and updates](packages/crust-loaded/README.md).
+
+All editions provide **the same `crust` command** — choose one globally.
+Compiled core is the standalone choice; Bun-native uses your Bun and
+optional project packages; loaded carries a private runtime and tools.
+The existing `@lariocpt/crust-mongo` compiled variant remains supported.
+Installing `@lariocpt/crust` with Bun still selects the binary launcher,
+not the Bun-native edition. Compiled crust embeds Bun; it is not Node-native.
+Linux and macOS are supported; this does not add Windows shell support.
+
+Native and loaded execute `crust site build|dev`. A compatible project
+`@crust/site` is selected relative to the config's project/workspace, not
+shell cwd. A declared but missing, broken or incompatible project package
+fails without fallback. Only loaded falls back to its bundled site when
+there is no project selection. Pin `@crust/site` locally for editor types
+and CI. Compiled core/mongo keep their nonzero site redirect.
+Runtime commands never install optional packages or expose loaded's private
+driver as a project import.
+See the [Bun package README](packages/crust-bun/README.md) for details.
 
 ### Build from source
 
@@ -244,4 +302,5 @@ prefix is transient). The full list lives in
 bun install
 bun test          # red/green TDD harness
 bun src/index.ts  # try the REPL
+bun run build:bun # stage the publishable Bun-native package in out/crust-bun
 ```

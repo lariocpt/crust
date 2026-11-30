@@ -35,7 +35,7 @@ import {
  *  own argv[0]; under `bun src/index.ts` the runtime plus script path are. */
 export function crustSpawnArgv(): string[] {
   const script = process.argv[1];
-  if (script && /\.[cm]?[jt]sx?$/.test(script)) return [process.execPath, script];
+  if (script && /\.[cm]?[jt]sx?$/.test(script)) return [process.execPath, "--no-install", script];
   return [process.execPath];
 }
 
@@ -133,7 +133,7 @@ export const ONE_SHOT_TOOLS: ToolDef[] = [
   {
     name: "crust_run_line",
     description:
-      "Run one crust line (or several separated by newlines) in a fresh `crust -c` child and capture its streams. The full grammar is available: pipelines, HTTP verbs, sql, mongo (mongo-bundled binaries only), procs(), load, asserts. cwd and env apply to THIS call only — a child never keeps session state between calls; pass $-style env vars explicitly. Nonzero exit (a failed assert, a 404 expect, a shell stage failing) is an error result carrying the child's exit code and output.",
+      "Run one crust line (or several separated by newlines) in a fresh `crust -c` child and capture its streams. Pipelines, HTTP verbs, sql, procs(), load and asserts are available. mongo needs the mongo/loaded edition or a native project driver. site build needs native plus a compatible project @crust/site, or loaded; compiled core redirects. Site selection follows the config's project/workspace, not the server cwd. cwd and env apply to THIS call only; no persistent child session. Runtime commands do not install missing optional packages. Nonzero exits are error results with the child's exit code and output.",
     inputSchema: {
       type: "object",
       properties: {

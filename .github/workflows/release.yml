@@ -1,28 +1,18 @@
 name: Release
 
-# Tag-driven: `git tag v0.2.0 && git push origin v0.2.0` publishes both public channels.
-# The release commit also bumps the root package.json to the version: this workflow
-# stamps from the tag and never reads the in-repo value, but the LAN Jenkins plane
-# derives its BASE from it, so a release commit that skips the bump mislabels
-# every LAN build.
-#
-# ORDER IS LOAD-BEARING. The binaries must exist as release assets BEFORE the npm package is
-# published, because the npm package is a ~4 KB launcher that resolves its binary from the
-# release matching its own version. Publishing npm first ships a package that cannot install
-# itself — the same invariant the LAN Jenkins pipeline keeps between /srv/apps and Verdaccio.
+# Immutable assets precede npm launchers. Site precedes dependent editions.
+# No publication occurs without the exact reviewed website and Bun materials.
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing tag to (re-)release, e.g. v0.2.0"
+        description: "Existing vMAJOR.MINOR.PATCH tag"
         required: true
 
 permissions:
   contents: write
-  # Publishing the staged launcher to npm.pkg.github.com (what the repo's
-  # Packages tab mirrors) needs this on the default GITHUB_TOKEN.
   packages: write
 
 jobs:
@@ -34,16 +24,114 @@ jobs:
           ref: ${{ inputs.tag || github.ref }}
       - uses: oven-sh/setup-bun@v2
         with:
-          # Pinned: a Bun regression in --compile --bytecode cross-compilation would
-          # otherwise silently break every future release. CI stays on latest as the
-          # canary that tells us when it is safe to move this.
-          bun-version: "1.4.3"
+          bun-version: "1.4.4"
       - run: bun install --frozen-lockfile --ignore-scripts
       - run: bun test
-      - run: bunx tsc --noEmit
+      - run: bun run typecheck
+      - run: bun run check
+
+  readiness:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - name: Require reviewed cross-repository inputs
+        env:
+          WEBSITE_SHA: ${{ vars.CRUST_WEBSITE_COMMIT }}
+          MATERIALS_REPO: ${{ vars.CRUST_BUN_REDISTRIBUTION_REPO }}
+          MATERIALS_SHA: ${{ vars.CRUST_BUN_REDISTRIBUTION_COMMIT }}
+        run: |
+          set -euo pipefail
+          [[ "$WEBSITE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$MATERIALS_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test -n "$MATERIALS_REPO"
+      - uses: actions/checkout@v5
+        with:
+          repository: lariocpt/crust-website
+          ref: ${{ vars.CRUST_WEBSITE_COMMIT }}
+          path: .release/website
+      - uses: actions/checkout@v5
+        with:
+          repository: ${{ vars.CRUST_BUN_REDISTRIBUTION_REPO }}
+          ref: ${{ vars.CRUST_BUN_REDISTRIBUTION_COMMIT }}
+          path: .release/redistribution
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: bun install --frozen-lockfile --ignore-scripts
+        working-directory: .release/website
+      - run: bun build --compile --minify --outfile out/crust-check src/index.ts
+      - name: Verify website and reviewed runtime materials
+        env:
+          CRUST_WEBSITE_DIR: .release/website
+          CRUST_WEBSITE_COMMIT: ${{ vars.CRUST_WEBSITE_COMMIT }}
+          CRUST_BUN_REDISTRIBUTION_DIR: .release/redistribution/materials
+          CRUST_RELEASE_CHECK_BINARY: out/crust-check
+        run: bun utils/release-readiness.ts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bun-redistribution-reviewed
+          path: .release/redistribution/materials
+          if-no-files-found: error
+
+  loaded:
+    needs: readiness
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            platform: linux-x64
+          - os: ubuntu-24.04-arm
+            platform: linux-arm64
+          - os: macos-15-intel
+            platform: darwin-x64
+          - os: macos-14
+            platform: darwin-arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - uses: actions/download-artifact@v4
+        with:
+          name: bun-redistribution-reviewed
+          path: .release/materials
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - name: Consumer tests on the actual runtime platform
+        run: bun test tests/loaded-distribution.test.ts tests/bun-distribution.test.ts tests/site-runtime.test.ts
+      - name: Stamp, build, verify and archive
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+          PLATFORM: ${{ matrix.platform }}
+          CRUST_BUN_REDISTRIBUTION_DIR: .release/materials
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#v}"
+          export VERSION COMMIT="$(git rev-parse HEAD)"
+          bun -e 'const p=await Bun.file("package.json").json(); p.version=process.env.VERSION; p.gitCommit=process.env.COMMIT; await Bun.write("package.json",JSON.stringify(p,null,2)+"\n")'
+          bun -e 'import {validateRedistribution} from "./utils/release-readiness"; await validateRedistribution(process.env.CRUST_BUN_REDISTRIBUTION_DIR)'
+          bun run build:loaded
+          test "$(./out/crust-loaded/bin/crust --version)" = "crust $VERSION"
+          ./out/crust-loaded/bin/crust --build-info
+          tar -czf "out/crust-$PLATFORM-loaded.tar.gz" -C out/crust-loaded .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: loaded-${{ matrix.platform }}
+          path: out/crust-*-loaded.tar.gz
+          if-no-files-found: error
 
   release:
-    needs: test
+    needs: [readiness, loaded]
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -51,127 +139,75 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.tag || github.ref }}
-
       - uses: oven-sh/setup-bun@v2
         with:
-          # Pinned: a Bun regression in --compile --bytecode cross-compilation would
-          # otherwise silently break every future release. CI stays on latest as the
-          # canary that tells us when it is safe to move this.
-          bun-version: "1.4.3"
-
-      - name: Resolve version from tag
+          bun-version: "1.4.4"
+      - name: Resolve and stamp release identity
         id: version
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           set -euo pipefail
-          TAG="${{ inputs.tag || github.ref_name }}"
           VERSION="${TAG#v}"
-          # A tag that isn't a plain semver would publish a version nobody can resolve back to
-          # a release, so reject it here rather than after 90 MB of uploads.
-          echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' \
-            || { echo "FAIL: tag '$TAG' is not vMAJOR.MINOR.PATCH"; exit 1; }
-          echo "tag=$TAG"         >> "$GITHUB_OUTPUT"
+          [[ "$TAG" == v* && "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
+          export VERSION COMMIT="$(git rev-parse HEAD)"
+          test "$(bun -e 'console.log((await Bun.file("package.json").json()).version)')" = "$VERSION"
+          bun -e 'const p=await Bun.file("package.json").json(); p.version=process.env.VERSION; p.gitCommit=process.env.COMMIT; await Bun.write("package.json",JSON.stringify(p,null,2)+"\n")'
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-
-      - name: Install dependencies
-        run: bun install --frozen-lockfile --ignore-scripts
-
-      # src/index.ts imports ../package.json for --version and --build-info, so the manifest
-      # is stamped before the compile — otherwise every released binary reports the in-repo
-      # `-dev` version and the "dev" commit. The commit is the one the checkout actually
-      # resolved: HEAD after a tag-ref checkout is the tagged commit itself, which is what
-      # the binaries were compiled from and what `git diff vA..vB` compares against.
-      - name: Stamp version and commit
-        id: stamp
-        run: |
-          set -euo pipefail
-          sed -i '0,/"version"/s|"version"[[:space:]]*:[[:space:]]*"[^"]*"|"version": "${{ steps.version.outputs.version }}"|' package.json
-          grep -m1 '"version"' package.json
-          COMMIT=$(git rev-parse HEAD)
-          sed -i '0,/"gitCommit"/s|"gitCommit"[[:space:]]*:[[:space:]]*"[^"]*"|"gitCommit": "'"$COMMIT"'"|' package.json
-          grep -m1 '"gitCommit"' package.json
           echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
-
-      - name: Build binaries
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - name: Build both compiled variants for all platforms
         run: |
           set -euo pipefail
           mkdir -p out
           for target in linux-x64 linux-arm64 darwin-x64 darwin-arm64; do
-            echo "==> crust-$target"
-            # The asset basename becomes the command name after install.sh moves it into place,
-            # so the platform suffix is stripped at install time, not here.
-            bun build --compile --minify --bytecode --target="bun-$target" \
-              --outfile "out/crust-$target" src/index.ts
-            # The mongo variant: same source tree, driver statically bundled (build-time
-            # resolution is the ONLY path that works in a compiled binary — measured
-            # 2026-11-12). mongodb is a devDependency; the clean bundle above never
-            # references it, so the clean binary stays zero-dependency.
-            echo "==> crust-$target-mongo"
-            bun build --compile --minify --bytecode --target="bun-$target" \
-              --outfile "out/crust-$target-mongo" src/index-mongo.ts
+            bun build --compile --minify --bytecode --target="bun-$target" --outfile "out/crust-$target" src/index.ts
+            bun build --compile --minify --bytecode --target="bun-$target" --outfile "out/crust-$target-mongo" src/index-mongo.ts
           done
           chmod 0755 out/crust-*
-          ls -lh out/
-
-      # Only the runner's own architecture can be executed here, but that is enough to catch
-      # the failure that actually happens: a binary built from an unstamped manifest.
-      - name: Verify stamped version and commit
+          test "$(./out/crust-linux-x64 --version)" = "crust ${{ steps.version.outputs.version }}"
+          test "$(./out/crust-linux-x64 --build-info | jq -r .gitCommit)" = "${{ steps.version.outputs.commit }}"
+      - name: Verify honest compiled Mongo variants
         run: |
           set -euo pipefail
-          got=$(./out/crust-linux-x64 --version | tr -d '\r')
-          echo "reported version: $got"
-          [ "$got" = "crust ${{ steps.version.outputs.version }}" ] \
-            || { echo "FAIL: binary reports '$got', expected 'crust ${{ steps.version.outputs.version }}'"; exit 1; }
-          # The commit is the provenance: a docs-only release is provable only if the stamped
-          # commit actually made it into the binary, so read it back out via --build-info.
-          gotCommit=$(./out/crust-linux-x64 --build-info | jq -r '.gitCommit')
-          echo "reported commit: $gotCommit"
-          [ "$gotCommit" = "${{ steps.stamp.outputs.commit }}" ] \
-            || { echo "FAIL: binary reports commit '$gotCommit', expected '${{ steps.stamp.outputs.commit }}'"; exit 1; }
-
-      # The variant contract, end to end through real compiled binaries — this is the
-      # ONLY place the /$bunfs/ code path can be exercised (source mode never hits it):
-      # the clean binary must redirect to the mongo package, the mongo binary must
-      # carry the driver (so it fails on the connection, never on the redirect).
-      - name: Verify mongo variants
-        run: |
-          set -euo pipefail
-          export MONGODB_URI="mongodb://127.0.0.1:1/x" CRUST_CONFIG=/dev/null
-          clean=$(./out/crust-linux-x64 -c 'mongo "db.x.find({})"' 2>&1 || true)
-          echo "$clean" | grep -q "@lariocpt/crust-mongo" \
-            || { echo "FAIL: clean binary did not redirect to the mongo variant: $clean"; exit 1; }
-          bundled=$(./out/crust-linux-x64-mongo -c 'mongo "db.x.find({})"' 2>&1 || true)
-          echo "$bundled" | grep -q "@lariocpt/crust-mongo" \
-            && { echo "FAIL: mongo binary is missing its bundled driver: $bundled"; exit 1; }
-          ./out/crust-linux-x64-mongo --version | grep -q "crust ${{ steps.version.outputs.version }}" \
-            || { echo "FAIL: mongo binary reports an unstamped version"; exit 1; }
-
-      # sha256sum's own format, so `sha256sum -c SHA256SUMS` works for anyone who downloads
-      # the whole set — and both installers parse the same file.
-      - name: Checksums
-        run: |
-          set -euo pipefail
-          cd out && sha256sum crust-* > SHA256SUMS && cat SHA256SUMS
-
-      - name: Create release
+          export MONGODB_URI="mongodb://127.0.0.1:1/x?serverSelectionTimeoutMS=100" CRUST_CONFIG=/dev/null
+          set +e
+          clean=$(./out/crust-linux-x64 -c 'mongo "db.x.find({})"' 2>&1); clean_code=$?
+          bundled=$(./out/crust-linux-x64-mongo -c 'mongo "db.x.find({})"' 2>&1); bundled_code=$?
+          set -e
+          test "$clean_code" -ne 0 && test "$bundled_code" -ne 0
+          echo "$clean" | grep -q '@lariocpt/crust-mongo'
+          if echo "$bundled" | grep -q '@lariocpt/crust-mongo'; then exit 1; fi
+          echo "$bundled" | grep -Ei 'connect|selection|ECONNREFUSED'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: loaded-*
+          path: out
+          merge-multiple: true
+      - name: Verify complete asset set and create release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           set -euo pipefail
-          TAG="${{ steps.version.outputs.tag }}"
-          # Idempotent so a failed npm job can be re-run without hand-deleting the release.
-          # A prerelease must not become "latest": install.sh's default resolves
-          # releases/latest/download, so an rc tag would ship to everyone.
-          PRE=""
-          case "${{ steps.version.outputs.version }}" in
-            *-*) PRE="--prerelease" ;;
-          esac
+          for target in linux-x64 linux-arm64 darwin-x64 darwin-arm64; do
+            test -s "out/crust-$target-loaded.tar.gz"
+          done
+          (cd out && sha256sum crust-* > SHA256SUMS && sha256sum -c SHA256SUMS)
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" out/crust-* out/SHA256SUMS --clobber
+            existing=$(mktemp -d)
+            trap 'rm -rf "$existing"' EXIT
+            gh release download "$TAG" --dir "$existing"
+            for asset in out/crust-* out/SHA256SUMS; do
+              cmp "$asset" "$existing/$(basename "$asset")" || {
+                echo "FAIL: existing release assets differ or are incomplete; never overwrite immutable assets"
+                exit 1
+              }
+            done
           else
-            # shellcheck disable=SC2086
-            gh release create "$TAG" out/crust-* out/SHA256SUMS \
-              --title "crust $TAG" \
-              --generate-notes $PRE
+            PRE=()
+            case "${TAG#v}" in *-*) PRE=(--prerelease) ;; esac
+            gh release create "$TAG" out/crust-* out/SHA256SUMS --title "crust $TAG" --generate-notes "${PRE[@]}"
           fi
 
   npm:
@@ -181,122 +217,75 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.tag || github.ref }}
-
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-          registry-url: "https://registry.npmjs.org"
-
-      - name: Require NPM_TOKEN
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          set -euo pipefail
-          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
-            echo "FAIL: repository secret NPM_TOKEN is not set."
-            echo "Create a granular npmjs.org token with publish rights to @lariocpt/crust, then:"
-            echo "  gh secret set NPM_TOKEN -R ${{ github.repository }}"
-            echo "The binaries are already released — re-run this job once the secret exists."
-            exit 1
-          fi
-
-      # The published package is the launcher in npm/, not this repo: staged, stamped, and
-      # pointed at the GitHub Releases plane. The in-repo npm/package.json keeps its LAN
-      # defaults (name `crust`, source `apps`) so the Jenkins pipeline is unaffected.
-      - name: Stage package
+          registry-url: https://registry.npmjs.org
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - name: Stage all edition packages
         env:
           VERSION: ${{ needs.release.outputs.version }}
+          CRUST_SOURCE: github
         run: |
           set -euo pipefail
-          rm -rf npmstage && cp -r npm npmstage
-          # Agent skills ride along in the tarball (package.json "files" lists skills/).
-          cp -r skills npmstage/skills
-          jq --arg v "$VERSION" --arg repo "${{ github.repository }}" '
-            .name = "@lariocpt/crust"
-            | .version = $v
-            | .crust.source = "github"
-            | .crust.repo = $repo
-            | .os = ["linux", "darwin"]
-            | .cpu = ["x64", "arm64"]
-            | del(.publishConfig)
-          ' npm/package.json > npmstage/package.json
-          cat npmstage/package.json
-
-      # The mongo launcher is the SAME launcher code with two manifest differences:
-      # the package name, and crust.variant=mongo, which makes it resolve the
-      # crust-<platform>-<arch>-mongo asset. One bin name (`crust`) in both packages:
-      # they are alternatives, not additions — installing both globally conflicts by design.
-      - name: Stage mongo package
-        env:
-          VERSION: ${{ needs.release.outputs.version }}
-        run: |
-          set -euo pipefail
-          rm -rf npmstage-mongo && cp -r npm npmstage-mongo
-          cp -r skills npmstage-mongo/skills
-          jq --arg v "$VERSION" --arg repo "${{ github.repository }}" '
-            .name = "@lariocpt/crust-mongo"
-            | .version = $v
-            | .description = "crust with the MongoDB driver bundled — the mongo variant of the crust binary launcher"
-            | .crust.source = "github"
-            | .crust.repo = $repo
-            | .crust.variant = "mongo"
-            | .keywords = ((.keywords // []) + ["mongo", "mongodb"])
-            | .os = ["linux", "darwin"]
-            | .cpu = ["x64", "arm64"]
-            | del(.publishConfig)
-          ' npm/package.json > npmstage-mongo/package.json
-          cat npmstage-mongo/package.json
-
-      - name: Publish to npmjs.org
-        working-directory: npmstage
+          export COMMIT="$(git rev-parse HEAD)"
+          bun -e 'const p=await Bun.file("package.json").json(); p.version=process.env.VERSION; p.gitCommit=process.env.COMMIT; await Bun.write("package.json",JSON.stringify(p,null,2)+"\n")'
+          bun run build:bun
+          bun packages/crust-loaded/stage-npm.ts
+          for variant in core mongo; do
+            destination="out/npm-$variant"
+            cp -r npm "$destination"
+            cp -r skills "$destination/skills"
+            name="@lariocpt/crust"; test "$variant" != mongo || name="@lariocpt/crust-mongo"
+            jq --arg v "$VERSION" --arg name "$name" --arg variant "$variant" --arg repo "${{ github.repository }}" \
+              '.name=$name | .version=$v | .crust.source="github" | .crust.repo=$repo |
+               .os=["linux","darwin"] | .cpu=["x64","arm64"] | del(.publishConfig) |
+               if $variant=="mongo" then .crust.variant="mongo" else del(.crust.variant) end' \
+              npm/package.json > "$destination/package.json"
+          done
+          test "$(bun out/crust-bun/dist/crust.js --version)" = "crust $VERSION"
+          for dir in packages/site out/npm-core out/npm-mongo out/crust-bun out/npm-loaded; do
+            npm pack "./$dir" --dry-run --ignore-scripts
+          done
+      - name: Publish site dependency before native and loaded
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           set -euo pipefail
-          VERSION="$(node -p "require('./package.json').version")"
-          # npm cannot republish a version, and the workflow_dispatch input
-          # exists to re-release a tag after a failed step — so a version an
-          # earlier run already shipped is a skip with a notice, not a
-          # failure. The binary-before-launcher invariant still holds: the
-          # release job created the matching GitHub Release before either
-          # publish ran.
-          if npm view "@lariocpt/crust@$VERSION" version --registry https://registry.npmjs.org >/dev/null 2>&1; then
-            echo "@lariocpt/crust@$VERSION is already on npmjs.org — skipping"
+          test -n "$NODE_AUTH_TOKEN"
+          version=$(node -p "require('./packages/site/package.json').version")
+          if npm view "@crust/site@$version" version >/dev/null 2>&1; then
+            test "$(npm view "@crust/site@$version" crust.siteAdapter)" = 1
           else
-            npm publish --access public
+            (cd packages/site && npm publish --access public)
           fi
-
-      - name: Publish mongo package to npmjs.org
-        working-directory: npmstage-mongo
+      - name: Publish edition launchers and native package
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           set -euo pipefail
-          VERSION="$(node -p "require('./package.json').version")"
-          if npm view "@lariocpt/crust-mongo@$VERSION" version --registry https://registry.npmjs.org >/dev/null 2>&1; then
-            echo "@lariocpt/crust-mongo@$VERSION is already on npmjs.org — skipping"
-          else
-            npm publish --access public
-          fi
-
-      # The repo's Packages tab only mirrors npm.pkg.github.com — the npmjs
-      # publish above never shows up there. Same staged package, second
-      # registry: the launcher already points at the GitHub Releases plane
-      # (crust.source=github), so the binary-before-launcher invariant is
-      # unchanged. The token is bound to the host in the user npmrc, which
-      # the fresh runner keeps only for this job.
-      - name: Publish to GitHub Packages
-        working-directory: npmstage
+          for dir in out/npm-core out/npm-mongo out/crust-bun out/npm-loaded; do
+            name=$(node -p "require('./$dir/package.json').name")
+            version=$(node -p "require('./$dir/package.json').version")
+            tag=latest; case "$version" in *-*) tag=next ;; esac
+            if ! npm view "$name@$version" version >/dev/null 2>&1; then
+              (cd "$dir" && npm publish --access public --tag "$tag")
+            fi
+          done
+      - name: Mirror edition packages to GitHub Packages
         env:
           NODE_AUTH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
           npm config set //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
-          npm publish --registry https://npm.pkg.github.com
-
-      - name: Publish mongo package to GitHub Packages
-        working-directory: npmstage-mongo
-        env:
-          NODE_AUTH_TOKEN: ${{ github.token }}
-        run: |
-          npm config set //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
-          npm publish --registry https://npm.pkg.github.com
+          for dir in out/npm-core out/npm-mongo out/crust-bun out/npm-loaded; do
+            name=$(node -p "require('./$dir/package.json').name")
+            version=$(node -p "require('./$dir/package.json').version")
+            tag=latest; case "$version" in *-*) tag=next ;; esac
+            if ! npm view "$name@$version" version --registry https://npm.pkg.github.com >/dev/null 2>&1; then
+              (cd "$dir" && npm publish --registry https://npm.pkg.github.com --tag "$tag")
+            fi
+          done

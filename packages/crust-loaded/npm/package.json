@@ -1,0 +1,39 @@
+{
+  "name": "@lariocpt/crust-loaded",
+  "version": "0.4.2",
+  "description": "Self-contained crust with private Bun, site builder and MongoDB driver",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "crust": "./bin/crust"
+  },
+  "scripts": {
+    "postinstall": "node lib/loaded-install.mjs"
+  },
+  "files": [
+    "bin",
+    "lib",
+    "skills",
+    "README.md",
+    "LICENSE"
+  ],
+  "crust": {
+    "source": "github",
+    "repo": "lariocpt/crust",
+    "variant": "loaded"
+  },
+  "os": [
+    "linux",
+    "darwin"
+  ],
+  "cpu": [
+    "x64",
+    "arm64"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

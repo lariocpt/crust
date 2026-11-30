@@ -7,11 +7,18 @@ boundary), strict content validation that never reports a false pass,
 content-hashed assets, and a publish swap that never corrupts your last
 good build.
 
-It runs under **plain Bun (>= 1.4)** — `bunx @crust/site build` — and is
-deliberately *not* part of the compiled `crust` binary (user-authored
-configs and layouts are imported from disk at run time; the binary carries
-only a `site` redirect stub). **Windows is supported for this package**
-under `bun`/`bunx`; the crust binary stays linux/darwin-only.
+It runs under **plain Bun (>= 1.4)** — `bunx @crust/site build` — or through
+`crust site build|dev` in Bun-native and loaded crust. Compiled core/mongo
+crust retain a nonzero redirect; loaded is a directory with private Bun,
+not another compiled binary. **Windows is supported for this package**
+under `bun`/`bunx`; crust editions stay linux/darwin-only.
+
+Native/loaded select the compatible installed site relative to the config's
+project/workspace (including hoisted workspaces), never just shell cwd.
+Declared but missing, broken or incompatible project packages fail without
+fallback. Only loaded uses its bundled site when no project site is selected.
+Runtime commands never install packages. Pin a local `@crust/site` for editor
+types and reproducible CI; loaded fallback supplies execution, not local types.
 
 Full reference: **[docs/USAGE.md](./docs/USAGE.md)**.
 

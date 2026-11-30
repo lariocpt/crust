@@ -99,7 +99,7 @@ pipeline {
                     # flake — that was the test's child matcher racing the syntax preflight,
                     # fixed in 24f9ab7 — but the weight is what keeps a nice-20 suite
                     # honestly scheduled on a busy host.
-                    CID=$(docker create --cpu-shares 262144 -w /w oven/bun:1 sh -c '
+                    CID=$(docker create --cpu-shares 262144 -w /w oven/bun:1.4.4 sh -c '
                         set -eu
                         cd /w
                         bun install --frozen-lockfile --ignore-scripts
@@ -129,10 +129,12 @@ pipeline {
                     # The tree must land AT /w, not /w/<something>: src/index.ts imports
                     # ../package.json for --version, so a wrong destination shape either fails to
                     # resolve or silently bakes the unstamped version into the binary.
-                    CID=$(docker create -w /w oven/bun:1 sh -c '
+                    COMMIT=$(git rev-parse HEAD)
+                    CID=$(docker create -w /w -e COMMIT="$COMMIT" oven/bun:1.4.4 sh -c '
                         set -eu
                         cd /w
                         bun install --frozen-lockfile --ignore-scripts
+                        bun -e '\\''const p=await Bun.file("package.json").json(); p.gitCommit=process.env.COMMIT; await Bun.write("package.json",JSON.stringify(p,null,2))'\\''
                         # --target is explicit: npm/package.json declares os:[linux] cpu:[x64],
                         # and without this an arm64 agent would publish an arm64 ELF under it.
                         bun build --compile --minify --bytecode --target=bun-linux-x64 \\
@@ -155,6 +157,43 @@ pipeline {
                     got=$(./out/crust --version | tr -d "\\r")
                     echo "reported version: $got"
                     [ "$got" = "crust $APPS_VERSION" ] || { echo "FAIL: binary reports '$got', expected 'crust $APPS_VERSION'"; exit 1; }
+                    ./out/crust --build-info | grep -F "$COMMIT"
+                '''
+            }
+        }
+        stage('Edition artifacts and readiness') {
+            steps {
+                sh '''
+                    set -eu
+                    . ./version.env
+                    test -n "${CRUST_WEBSITE_DIR:-}" || { echo "FAIL: CRUST_WEBSITE_DIR required"; exit 1; }
+                    test -n "${CRUST_WEBSITE_COMMIT:-}" || { echo "FAIL: approved full website SHA required"; exit 1; }
+                    test -n "${CRUST_BUN_REDISTRIBUTION_DIR:-}" || { echo "FAIL: reviewed Bun materials required"; exit 1; }
+                    test "$(uname -m)" = x86_64 || { echo "LAN loaded build currently requires linux-x64"; exit 1; }
+                    COMMIT=$(git rev-parse HEAD)
+                    CID=$(docker create -w /w -e APPS_VERSION="$APPS_VERSION" -e NPM_VERSION="$NPM_VERSION" -e COMMIT="$COMMIT" -e CRUST_WEBSITE_COMMIT="$CRUST_WEBSITE_COMMIT" oven/bun:1.4.4 sh -c '
+                        set -eu
+                        bun install --frozen-lockfile --ignore-scripts
+                        (cd /website && bun install --frozen-lockfile --ignore-scripts)
+                        export CRUST_WEBSITE_DIR=/website
+                        export CRUST_BUN_REDISTRIBUTION_DIR=/materials
+                        export CRUST_RELEASE_CHECK_BINARY=/w/out/crust
+                        bun utils/release-readiness.ts
+                        bun -e '\\''const p=await Bun.file("package.json").json(); p.version=process.env.APPS_VERSION; p.gitCommit=process.env.COMMIT; await Bun.write("package.json",JSON.stringify(p,null,2))'\\''
+                        bun run build:loaded
+                        test "$(out/crust-loaded/bin/crust --version)" = "crust $APPS_VERSION"
+                        tar -czf out/crust-linux-x64-loaded.tar.gz -C out/crust-loaded .
+                        bun -e '\\''const p=await Bun.file("package.json").json(); p.version=process.env.NPM_VERSION; await Bun.write("package.json",JSON.stringify(p,null,2))'\\''
+                        bun run build:bun
+                        CRUST_SOURCE=apps bun packages/crust-loaded/stage-npm.ts
+                        cp -r packages/site out/site
+                    ')
+                    trap 'docker rm -f "$CID" >/dev/null 2>&1 || true' EXIT
+                    docker cp "$PWD/." "$CID:/w" >/dev/null
+                    docker cp "$CRUST_WEBSITE_DIR/." "$CID:/website" >/dev/null
+                    docker cp "$CRUST_BUN_REDISTRIBUTION_DIR/." "$CID:/materials" >/dev/null
+                    docker start -a "$CID"
+                    docker cp "$CID:/w/out/." "$WORKSPACE/out"
                 '''
             }
         }
@@ -171,6 +210,17 @@ pipeline {
                         || { echo "FAIL: $APPS_VERSION is not in index.tsv"; exit 1; }
                     echo "--- crust rows in index.tsv ---"
                     awk -F'\\t' '$1=="tool" && $2=="crust"' /srv/apps/index.tsv
+
+                    # The file basename is the platform asset name; this is a directory
+                    # archive, NOT an executable for the generic curl installer.
+                    /opt/publish/bin/apps-publish bin crust-loaded "$APPS_VERSION" "$WORKSPACE/out/crust-linux-x64-loaded.tar.gz"
+                    ROW=$(awk -F'\\t' -v v="$APPS_VERSION" '$1=="tool" && $2=="crust-loaded" && $3==v && $4=="crust-linux-x64-loaded.tar.gz" && $7 !~ /\\/latest\\// {print $5 "\\t" $7}' /srv/apps/index.tsv)
+                    test -n "$ROW" || { echo "FAIL: exact loaded archive row missing"; exit 1; }
+                    EXPECTED=$(printf '%s' "$ROW" | cut -f1)
+                    LOCATION=$(printf '%s' "$ROW" | cut -f2)
+                    test "$EXPECTED" = "$(sha256sum out/crust-linux-x64-loaded.tar.gz | cut -d' ' -f1)"
+                    curl -fsSL "https://apps.in.drlario.org/${LOCATION#/}" -o out/loaded-published.tar.gz
+                    test "$EXPECTED" = "$(sha256sum out/loaded-published.tar.gz | cut -d' ' -f1)"
                 '''
             }
         }
@@ -212,6 +262,37 @@ pipeline {
                             exit 1
                         }
                         rm -f npmstage/.npmrc
+                    '''
+                }
+            }
+        }
+        stage('Publish site and edition packages') {
+            steps {
+                withCredentials([string(credentialsId: 'verdaccio-npm-token', variable: 'NPM_TOKEN')]) {
+                    sh '''
+                        set -eu
+                        . ./version.env
+                        set +x
+                        umask 077
+                        printf '//npm.in.drlario.org/:_authToken=%s\\nregistry=%s\\n' "$NPM_TOKEN" "$REGISTRY" > out/edition.npmrc
+                        set -x
+                        CID=$(docker create -w /w --add-host npm.in.drlario.org:host-gateway node:22-bookworm-slim sh -c '
+                            set -eu
+                            export NPM_CONFIG_USERCONFIG=/w/edition.npmrc
+                            version=$(node -p "require(process.argv[1]).version" ./site/package.json)
+                            if npm view "@crust/site@$version" version >/dev/null 2>&1; then
+                                test "$(npm view "@crust/site@$version" crust.siteAdapter)" = 1
+                            else
+                                (cd site && npm publish --access public)
+                            fi
+                            for dir in crust-bun npm-loaded; do
+                                (cd "$dir" && npm publish --access public --tag ci)
+                            done
+                        ')
+                        trap 'docker rm -f "$CID" >/dev/null 2>&1 || true; rm -f out/edition.npmrc' EXIT
+                        docker cp "$PWD/out/." "$CID:/w" >/dev/null
+                        docker start -a "$CID"
+                        rm -f out/edition.npmrc
                     '''
                 }
             }

@@ -68,6 +68,15 @@ export const MCP_USAGE = `crust mcp — Model Context Protocol server over stdio
   Load assertions are optional: supply status-first gates explicitly.
   check_line launches a syntax-check child and may launch sh -n; it does
   not execute supplied stages or inspect TypeScript fixture contents.
+
+  Choose one crust provider: compiled core/mongo embeds Bun, native uses
+  user Bun, loaded uses private pinned Bun. Script children retain the
+  active runtime with --no-install. Native/loaded site builds use
+  crust_run_line; dev uses existing procs/log/readiness/stop tools.
+  Site selection follows the config's project/workspace, not server cwd.
+  Project site wins; declared missing/broken/incompatible packages fail.
+  Only loaded may fall back when no project package is selected.
+  Runtime commands never install packages or expose all private dependencies.
 `;
 
 /** Protocol versions this server answers, newest first. A client asking for
@@ -124,7 +133,7 @@ export async function runMcp(opts: { envFile?: string } = {}): Promise<number> {
           capabilities: { tools: {} },
           serverInfo: { name: "crust", title: "crust", version: pkg.version },
           instructions:
-            "crust tools over MCP. crust_check_line launches a syntax-only child (possibly sh -n); it does not execute supplied stages, read their data files, send their requests, or inspect TypeScript fixture contents. Server startup loads normal user config. Execution tools can run arbitrary stages with real side effects: target, identity, credentials, writes and cleanup remain the caller's responsibility. Load requires bounded approved non-production targets and separate authorization. crust_load_run assertions are OPTIONAL: without them empty/all-failed measurements can exit 0. Supply status-first gates, then performance; supplied asserts refuse tagged empty stats. Window/final guards need stats_every. Drops warn on stderr, not as automatic failures or a stats field. Lifecycle resources stay held; shutdown kills local processes/releases ports, not application data or remote resources. Execution tools CAN mutate that data; teardown does not undo it. One-shot children have no persistent session: use only schema-supported overrides. check_line accepts only line (15s watchdog); gen_fixtures and verify_web_links do not accept env. Other one-shot env overrides overlay inherited values. Nonzero child exits and killed timeouts yield isError with captured output; exit 0 is not request-success proof. Proxy violations are findings to inspect explicitly.",
+            "crust tools over MCP. crust_check_line launches a syntax-only child (possibly sh -n); it does not execute supplied stages, read their data files, send their requests, or inspect TypeScript fixture contents. Server startup loads normal user config. Execution tools can run arbitrary stages with real side effects: target, identity, credentials, writes and cleanup remain the caller's responsibility. Load requires bounded approved non-production targets and separate authorization. crust_load_run assertions are OPTIONAL: without them empty/all-failed measurements can exit 0. Supply status-first gates, then performance; supplied asserts refuse tagged empty stats. Window/final guards need stats_every. Drops warn on stderr, not as automatic failures or a stats field. Lifecycle resources stay held; shutdown kills local processes/releases ports, not application data or remote resources. Execution tools CAN mutate that data; teardown does not undo it. One-shot children have no persistent session: use only schema-supported overrides. check_line accepts only line (15s watchdog); gen_fixtures and verify_web_links do not accept env. Other one-shot env overrides overlay inherited values. Nonzero child exits and killed timeouts yield isError with captured output; exit 0 is not request-success proof. Proxy violations are findings to inspect explicitly. Editions: compiled core/mongo embeds Bun, native uses user Bun, loaded uses private pinned Bun. One-shot children retain the active runtime/entry with --no-install for scripts. No dedicated site tool: native/loaded builds use crust_run_line; dev uses existing procs/log/readiness/stop tools. Site selection follows the config's project/workspace, not startup cwd: compatible project site wins; declared missing/broken/incompatible project packages fail without bundled retry. Only loaded falls back when no project site is selected. Runtime commands never install dependencies. Pin local site for CI/editor types; private loaded dependencies are not arbitrary project imports.",
         });
       }
       case "ping":

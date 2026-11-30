@@ -1,21 +1,40 @@
 ---
 name: crust-site
-description: Build a static site with @crust/site — a strict SSG with a fenced html template API, content-hashed assets, deterministic output, and a dev server. The crust binary only carries a `site` REDIRECT stub; the generator runs under plain Bun via `bunx @crust/site build|dev`. Use for docs/marketing sites, or when a build must fail loudly on broken links and bad metadata instead of shipping them.
+description: Build a static site with @crust/site under Bun or native/loaded crust with strict project-first selection; compiled core/mongo redirect. Use for fenced html templates, hashed assets, deterministic builds, dev servers and honest diagnostics.
 ---
 
 # @crust/site — the crust site generator
 
-Two things share the name, and mixing them up wastes time:
+The generator is the `@crust/site` npm package, executed under Bun >= 1.4.
+Windows is supported for this independent package; crust editions stay
+Linux/macOS-only.
 
-- **The crust binary's `site` builtin is a redirect stub, not a builder.** It
-  checks the argument shape, prints where the real tool lives, and exits
-  nonzero — never a silent 0, never `sh`'s 127. No compiled binary can carry
-  the builder: a site's `site.config.ts` and layouts are imported from disk at
-  run time, and a compiled Bun binary cannot resolve npm packages from files
-  outside its own bundle.
-- **The generator is the `@crust/site` npm package**, run under plain
-  **Bun >= 1.4** (`bunx @crust/site …`). Windows is supported for this
-  package; the prebuilt crust binaries stay linux/darwin-only.
+## Editions and package selection
+
+- Compiled core and compiled Mongo crust retain a redirect: build/dev exit
+  1, help exits 0. Compiled core embeds Bun; it is not Node-native and cannot
+  reliably resolve arbitrary external npm dependency trees.
+- Bun-native (`@lariocpt/crust-bun`) executes `crust site build|dev` with
+  user-installed Bun and a compatible project `@crust/site` peer.
+- Loaded (`@lariocpt/crust-loaded`) executes the same commands with private
+  pinned Bun 1.4.4 and a private site dependency tree.
+- Selection follows the canonical config's owning project/workspace,
+  including supported hoisted installs, not shell or MCP server cwd.
+  Compatible installed project site wins. A declared but missing, broken or
+  incompatible package is an error, NEVER bundled fallback. Loaded uses its
+  private site ONLY when no project package is selected; native reports the
+  missing optional peer.
+- Selection requires `@crust/site` ^0.4.2 with `crust.siteAdapter=1`, a
+  compatible Bun engine and a working CLI entry. Runtime commands never
+  install packages. Pin local site for editor types and reproducible CI.
+- Config, layouts and engine must share one canonical package instance.
+  `Html` has a private module brand, not `Symbol.for`; do not weaken it or
+  mix copies. Import `BuildError` from that same instance for `instanceof`.
+  Browser asset bundling resolves project imports separately.
+- Loaded's private dependencies are not general user imports. MongoDB itself
+  is not included, only its driver. Update the complete verified loaded
+  edition to patch its private runtime; updating global Bun does not patch it.
+  Choose one global provider of the `crust` command.
 
 Full reference: `packages/site/docs/USAGE.md` in the crust repo (shipped as
 `node_modules/@crust/site/docs/USAGE.md`). This skill is the driver's seat;
@@ -23,25 +42,27 @@ that file is the contract.
 
 ## Workflow
 
-```bash
-bun add -d @crust/site
-bunx @crust/site build                    # render ./site.config.ts → output.directory
-bunx @crust/site build ./site.config.ts   # explicit config path
-bunx @crust/site dev                      # dev server: drafts + banner, rebuilds on change
-```
-
-The crust stub answers every valid invocation with the redirect (exit 1);
-only `--help` exits 0:
+Install dependencies only when authorized. For standalone Bun:
 
 ```bash
-site                          # → the redirect, exit 1 (by design — nothing was built)
-site build                    # same — the argument shape is checked first
-site build ./site.config.ts   # same
-site --help                   # usage, exit 0
+bun add -d --exact @crust/site@0.4.2
+bunx --no-install @crust/site build
+bunx --no-install @crust/site build ./site.config.ts
+bunx --no-install @crust/site dev
 ```
 
-`crust --check 'site build'` validates the stub's argument shape without
-running it — unknown flags or subcommands are refused like every builtin.
+With native or loaded crust:
+
+```bash
+crust site build ./site.config.ts
+crust site dev ./site.config.ts
+crust site --help
+```
+
+Compiled core/Mongo instead print a redirect and exit 1 on build/dev;
+`--help` exits 0. `crust --check 'site build'` validates argument shape,
+not installed-package availability or build success. Unknown flags or
+subcommands are refused like every builtin.
 
 ## Exit codes
 
@@ -53,6 +74,8 @@ running it — unknown flags or subcommands are refused like every builtin.
   output stays untouched (publish is an atomic swap). Dev Ctrl-C exits 130.
 - `2` — argument error (unknown subcommand, second positional, flag-shaped
   argument), with the usage.
+- Native/loaded report the selected site origin/version on stderr. Package
+  selection can fail before engine diagnostics; worker failures remain errors.
 
 ## Config shape essentials
 
@@ -110,10 +133,18 @@ Set `dev: { port: 6100 }` in the config (dev's port is ephemeral when unset),
 then crawl the served site with crust's own link checker:
 
 ```crust
-procs({ site: "bunx @crust/site dev" })
+procs({ site: "bunx --no-install @crust/site dev" })
 wait :6100 --timeout 30s
 verify-web-links --base-url http://localhost:6100
 ```
+
+For native/loaded, the process command can be `crust site dev` instead.
+Use the absolute active executable path when an MCP host has a different
+PATH. In MCP, builds use `crust_run_line` with explicit config/cwd and a
+suitable timeout; dev uses existing procs lifecycle tools, readiness,
+bounded logs, explicit stop and actual port-release verification. There is
+no additional dedicated site tool/schema. Managed workers keep the active
+runtime; private dependencies do not become global project dependencies.
 
 The build already validates internal links and fragments against the emitted
 HTML; `verify-web-links` adds live status checks and meta/OG diffs on top.

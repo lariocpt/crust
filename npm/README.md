@@ -15,6 +15,22 @@ one-liner, a `.crust` script, or as a one-shot command from your shell
 npm i -g @lariocpt/crust
 ```
 
+Already using **Bun >= 1.4 on Linux or macOS**? Choose
+`bun add -g @lariocpt/crust-bun` instead to run the same CLI as a JavaScript
+bundle on your existing runtime, without an embedded Bun, binary download,
+runtime dependencies, or postinstall hook. Both packages provide `crust`, so
+choose one globally. Installing **this** package with Bun still installs
+the binary-backed launcher described below.
+
+For a self-contained CLI with site builds and the MongoDB driver, choose
+`@lariocpt/crust-loaded`. Its npm installer fetches and verifies the same
+platform archive as the direct-download route at installation only. Runtime
+needs no system Node/npm/Bun; MongoDB itself is not included. All editions
+provide `crust`, so install only one globally. Native/loaded site builds
+prefer the config project's installed compatible package; a declared but
+missing/broken/incompatible dependency never triggers bundled fallback.
+Compiled core/mongo keep the site redirect.
+
 **Documentation: https://lariocpt.github.io/crust-website/**
 
 Source and issues: https://github.com/lariocpt/crust
@@ -150,7 +166,8 @@ This package is a ~4 KB launcher, not the binary. On first use it downloads the
 `bun build --compile` executable for your platform from the matching GitHub
 Release, verifies its published sha256 before the file is ever made executable,
 and caches it under `~/.cache/crust`. Every install route resolves that same
-artifact.
+artifact for the binary-backed package; `@lariocpt/crust-bun` is a separate
+JavaScript distribution and does not use this downloader or cache.
 
 What it installed is recorded in `install-manifest.json` next to `package.json`
 (plane, binary version, the package version that asked for it, the cached path
