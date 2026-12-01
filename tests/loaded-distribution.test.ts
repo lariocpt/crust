@@ -65,7 +65,7 @@ beforeAll(async () => {
   const config = join(project, "site.config.ts");
   await Bun.write(
     config,
-    (await Bun.file(config).text()).replaceAll('"../../../src/index.ts"', '"@crust/site"'),
+    (await Bun.file(config).text()).replaceAll('"../../../src/index.ts"', '"@lariocpt/crust-site"'),
   );
 }, 60_000);
 
@@ -98,20 +98,20 @@ test("loaded inventory hashes every shipped file and records the full required c
 test("loaded builds an external site's real CSS and browser assets using fallback", async () => {
   const result = await run(["site", "build", join(project, "site.config.ts")]);
   expect(result.code).toBe(0);
-  expect(result.stderr).toContain("using bundled @crust/site");
+  expect(result.stderr).toContain("using bundled @lariocpt/crust-site");
   expect(result.stdout).toContain("built 2 pages");
   expect(await Bun.file(join(project, "dist/index.html")).text()).toContain("<title>Home</title>");
   expect(await Bun.file(join(project, "dist/assets/main-8f1a92802d4c9533.js")).exists()).toBe(true);
 });
 
 test("loaded prefers installed project site over its bundled copy", async () => {
-  const scope = join(project, "node_modules/@crust");
+  const scope = join(project, "node_modules/@lariocpt");
   await mkdir(scope, { recursive: true });
-  await symlink(join(root, "packages/site"), join(scope, "site"), "dir");
+  await symlink(join(root, "packages/site"), join(scope, "crust-site"), "dir");
   try {
     const result = await run(["site", "build", join(project, "site.config.ts")]);
     expect(result.code).toBe(0);
-    expect(result.stderr).toContain("using project @crust/site");
+    expect(result.stderr).toContain("using project @lariocpt/crust-site");
     expect(result.stderr).not.toContain("using bundled");
     expect(result.stdout).toContain("built 2 pages");
   } finally {
@@ -125,8 +125,8 @@ test("a layout importing a conflicting HTML brand fails rather than passing", as
   await Bun.write(
     config,
     original.replace(
-      'import { defineSite, html } from "@crust/site";',
-      `import { defineSite } from "@crust/site";\nimport { html } from ${JSON.stringify(join(root, "packages/site/src/index.ts"))};`,
+      'import { defineSite, html } from "@lariocpt/crust-site";',
+      `import { defineSite } from "@lariocpt/crust-site";\nimport { html } from ${JSON.stringify(join(root, "packages/site/src/index.ts"))};`,
     ),
   );
   try {
@@ -225,7 +225,10 @@ test("loaded site dev restarts on config edits and releases its port on SIGTERM"
 
 test("declared missing project site fails through MCP per-call cwd without corrupting stdout", async () => {
   const missing = join(dir, "missing-project");
-  await Bun.write(join(missing, "package.json"), '{"devDependencies":{"@crust/site":"^0.4.2"}}');
+  await Bun.write(
+    join(missing, "package.json"),
+    '{"devDependencies":{"@lariocpt/crust-site":"^0.4.2"}}',
+  );
   await Bun.write(join(missing, "site.config.ts"), "export default {};");
   const frames = [
     {

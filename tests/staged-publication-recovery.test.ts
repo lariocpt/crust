@@ -25,7 +25,7 @@ afterEach(() => {
 });
 
 function harness(kind: "native" | "site" = "native") {
-  const packageName = kind === "native" ? "@lariocpt/crust-bun" : "@crust/site";
+  const packageName = kind === "native" ? "@lariocpt/crust-bun" : "@lariocpt/crust-site";
   const details = {
     id,
     packageName,

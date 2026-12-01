@@ -380,8 +380,8 @@ jobs:
           set -euo pipefail
           test -n "$NODE_AUTH_TOKEN"
           version=$(node -p "require('./packages/site/package.json').version")
-          if npm view "@crust/site@$version" version >/dev/null 2>&1; then
-            test "$(npm view "@crust/site@$version" crust.siteAdapter)" = 1
+          if npm view "@lariocpt/crust-site@$version" version >/dev/null 2>&1; then
+            test "$(npm view "@lariocpt/crust-site@$version" crust.siteAdapter)" = 1
           else
             (cd packages/site && npm publish --access public)
           fi

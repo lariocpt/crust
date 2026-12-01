@@ -1,4 +1,4 @@
-// @crust/site — the crust site generator.
+// @lariocpt/crust-site — the crust site generator.
 //
 // The public API (plan: ~/.opencode/plan/crust-site-v1.md):
 //
@@ -29,7 +29,7 @@
 // until build() (chunk 6/8) exposes the pipeline as a whole.
 //
 // Packaging: this ships as a PLAIN npm package run under Bun
-// (`bunx @crust/site build`), not as a compiled binary. A compiled Bun binary
+// (`bunx @lariocpt/crust-site build`), not as a compiled binary. A compiled Bun binary
 // cannot resolve bare npm specifiers from files OUTSIDE its own bundle
 // (measured 2026-11-12, Bun 1.4.3/1.4.4 — crust AGENTS.md), and a site's
 // `site.config.ts` and layouts are imported from disk at run time. The crust

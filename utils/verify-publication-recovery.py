@@ -10,10 +10,75 @@ import tarfile
 
 VERSION = "0.4.2"
 COMMIT = "e162bdd919d3f231775381f9696450bb7fb9020b"
+SITE_NAME = "@lariocpt/crust-site"
+OLD_SITE_NAME = "@crust/site"
+SITE_RENAMES = {"package.json", "README.md", "docs/USAGE.md", "src/build.ts", "src/index.ts"}
 NATIVE_INTEGRITY = (
     "sha512-PE3bFkTzwPn9uSU6DdK7dz+Sc4T9i5FNJMHqgWrUv0K3MVMme83XxjoGfNtpi+u"
     "ZT089ntVTOOMw0VD4eSKheQ=="
 )
+
+
+def site_source(source):
+    source = Path(source).resolve()
+    head = subprocess.check_output(
+        ["git", "-C", str(source), "rev-parse", "HEAD"], text=True
+    ).strip()
+    if head != COMMIT:
+        raise ValueError("site source is not the tested release commit")
+    dirty = subprocess.check_output(
+        ["git", "-C", str(source), "status", "--porcelain", "--untracked-files=no"],
+        text=True,
+    )
+    if dirty:
+        raise ValueError("site source checkout is modified")
+    tracked = subprocess.check_output(
+        ["git", "-C", str(source), "ls-files", "-z", "packages/site"], text=True
+    ).split("\0")
+    prefix = "packages/site/"
+    files = {}
+    root = source / "packages/site"
+    for tracked_name in tracked:
+        if not tracked_name.startswith(prefix):
+            continue
+        name = tracked_name[len(prefix):]
+        if not (name in {"package.json", "LICENSE", "README.md"} or name.startswith(("src/", "docs/"))):
+            continue
+        path = PurePosixPath(name)
+        target = root / name
+        if (
+            path.is_absolute()
+            or ".." in path.parts
+            or ".env.local" in path.parts
+            or target.is_symlink()
+            or not target.resolve().is_relative_to(root.resolve())
+            or not target.is_file()
+        ):
+            raise ValueError("unsafe site source member")
+        data = target.read_bytes()
+        if name in SITE_RENAMES:
+            data = data.replace(OLD_SITE_NAME.encode(), SITE_NAME.encode())
+        elif OLD_SITE_NAME.encode() in data:
+            raise ValueError(f"unreviewed site namespace reference: {name}")
+        files[name] = data
+    manifest = json.loads(files["package.json"])
+    if manifest.get("name") != SITE_NAME or manifest.get("version") != VERSION:
+        raise ValueError("unexpected source package identity")
+    return source, files
+
+
+def prepare_site(source, destination):
+    source, files = site_source(source)
+    destination = Path(destination).resolve()
+    if destination.is_relative_to(source) or source.is_relative_to(destination):
+        raise ValueError("site staging directory must be separate from release source")
+    destination.mkdir(parents=True, exist_ok=False)
+    for name, data in files.items():
+        target = destination / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+        target.chmod((source / "packages/site" / name).stat().st_mode & 0o777)
+    print(f"Prepared {SITE_NAME}@{VERSION}: namespace-only copy of {COMMIT}")
 
 
 def verify(kind, archive, source=None):
@@ -48,7 +113,7 @@ def verify(kind, archive, source=None):
                 raise ValueError("duplicate package member")
             files[name] = package.extractfile(member).read()
     manifest = json.loads(files["package.json"])
-    expected_name = "@lariocpt/crust-bun" if kind == "native" else "@crust/site"
+    expected_name = "@lariocpt/crust-bun" if kind == "native" else SITE_NAME
     if manifest.get("name") != expected_name or manifest.get("version") != VERSION:
         raise ValueError("unexpected package identity")
     if kind == "native":
@@ -61,37 +126,13 @@ def verify(kind, archive, source=None):
         ):
             raise ValueError("invalid runtime-free native package")
     else:
-        source = Path(source).resolve()
-        head = subprocess.check_output(
-            ["git", "-C", str(source), "rev-parse", "HEAD"], text=True
-        ).strip()
-        if head != COMMIT:
-            raise ValueError("site source is not the tested release commit")
-        dirty = subprocess.check_output(
-            ["git", "-C", str(source), "status", "--porcelain", "--untracked-files=no"],
-            text=True,
-        )
-        if dirty:
-            raise ValueError("site source checkout is modified")
-        tracked = subprocess.check_output(
-            ["git", "-C", str(source), "ls-files", "-z", "packages/site"], text=True
-        ).split("\0")
-        prefix = "packages/site/"
-        expected = {
-            name[len(prefix):]
-            for name in tracked
-            if name.startswith(prefix)
-            and (
-                name[len(prefix):] in {"package.json", "LICENSE", "README.md"}
-                or name[len(prefix):].startswith(("src/", "docs/"))
-            )
-        }
-        if set(files) != expected:
+        _, expected = site_source(source)
+        if set(files) != set(expected):
             raise ValueError("site archive file inventory differs from tested source")
         for name, data in files.items():
-            original = (source / "packages/site" / name).read_bytes()
+            original = expected[name]
             if name == "package.json":
-                # npm normalizes a leading ./ in bin targets when packing.
+                # Only npm's bin ./ normalization is allowed beyond the exact rename.
                 original_json = json.loads(original)
                 original_json["bin"] = {
                     key: value.removeprefix("./")
@@ -115,6 +156,12 @@ def verify(kind, archive, source=None):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) not in (3, 4):
-        raise SystemExit("usage: verify-publication-recovery.py native|site ARCHIVE [SOURCE]")
-    verify(*sys.argv[1:])
+    if len(sys.argv) == 4 and sys.argv[1] == "prepare-site":
+        prepare_site(*sys.argv[2:])
+    elif len(sys.argv) in (3, 4) and sys.argv[1] in ("native", "site"):
+        verify(*sys.argv[1:])
+    else:
+        raise SystemExit(
+            "usage: verify-publication-recovery.py native|site ARCHIVE [SOURCE] "
+            "| prepare-site SOURCE DESTINATION"
+        )

@@ -1,6 +1,6 @@
 ---
 title: Home
-description: The home page of the @crust/site docs-example fixture.
+description: The home page of the @lariocpt/crust-site docs-example fixture.
 ---
 
 # Welcome

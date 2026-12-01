@@ -12,7 +12,7 @@ All editions expose `crust`; choose one global provider.
 |---|---|
 | `@lariocpt/crust` | Standalone compiled core, embedding Bun. Not Node-native. |
 | `@lariocpt/crust-mongo` | Legacy compiled core plus statically bundled MongoDB driver. |
-| `@lariocpt/crust-bun` | Bun-native CLI; requires user Bun >= 1.4. Optional project peers are `@crust/site` and `mongodb`. |
+| `@lariocpt/crust-bun` | Bun-native CLI; requires user Bun >= 1.4. Optional project peers are `@lariocpt/crust-site` and `mongodb`. |
 | `@lariocpt/crust-loaded` | Self-contained directory with private pinned Bun 1.4.4, native CLI, site, MongoDB driver and their runtime dependency trees. |
 
 Loaded includes a driver, not a MongoDB database. Its direct archive needs no
@@ -131,7 +131,7 @@ the private HTML brand and `BuildError instanceof`. An isolated worker gets a
 narrow API bridge, not private whole-tree resolution. Runtime resolver plugin
 onResolve hooks did not execute in Bun 1.4.4; do not depend on them.
 
-Pin `@crust/site` locally for editor types and reproducible CI even when loaded
+Pin `@lariocpt/crust-site` locally for editor types and reproducible CI even when loaded
 fallback works. Browser assets use their separate Bun.build resolution path.
 User project imports remain project-owned; loaded Mongo injection is builtin-only.
 
@@ -142,7 +142,7 @@ For runtime-bearing editions, both public and LAN pipelines require:
 1. Successful tests and artifact checks.
 2. Approved website commit and Bun redistribution materials.
 3. Published binary/loaded archive before its npm wrapper.
-4. Published compatible `@crust/site` before dependent editions.
+4. Published compatible `@lariocpt/crust-site` before dependent editions.
 
 Public Bun-native publication is independent: `identity` → `test` → `bun-package` →
 `bun-npm` → `bun-mirror`. It does not distribute Bun and does not depend on
@@ -210,11 +210,25 @@ validate the decoded shell. Sibling containers accessing LAN npm need
 
 The one-off [recovery workflow](../.github/workflows/recover-v0.4.2.yml) uses
 staged publication on **npmjs.org only**, for `@lariocpt/crust-bun@0.4.2` and
-`@crust/site@0.4.2`. The ordinary release workflow and GitHub Packages publisher
-are unchanged. This recovery cannot publish compiled/loaded artifacts or their
+`@lariocpt/crust-site@0.4.2`. GitHub Packages still receives the original native
+artifact. This recovery cannot publish compiled/loaded artifacts or their
 launchers, move the immutable `v0.4.2` Git tag, or approve redistribution materials.
 
-The npm token owner must have publish/create access in both npm namespaces.
+Site recovery copies the clean, pinned release source without modifying it.
+The only allowed content change is the literal package-name replacement from
+`@crust/site` to `@lariocpt/crust-site` in the manifest, README, reference,
+`src/build.ts` and `src/index.ts`. Every other published byte and the file
+inventory must match the pinned source (apart from npm's manifest bin-path
+normalization). The new archive is `lariocpt-crust-site-0.4.2.tgz`; old recovery
+artifacts with the incorrect identity must not be approved or reused for site.
+
+**Native artifact compatibility limit:** the original native 0.4.2 archive
+retains its pinned bytes, including the old site peer name and resolver.
+Correcting site publication does not retrofit that archive's site integration.
+Use the standalone corrected site CLI for this recovery. Current source uses
+the corrected name; a future native artifact requires its own tested release.
+
+The npm token owner must have publish/create access to both packages in `@lariocpt`.
 Under the token's **Packages and scopes**, grant write/stage access covering
 the relevant scopes; organization-management permissions do not grant package
 publication rights. A **Read and write (stage only)** token is appropriate:
@@ -225,7 +239,7 @@ The npm recovery jobs pin Node 24.15.0 and npm 12.2.3.
 1. **Stage.** Push the recovery branch, or manually run the recovery workflow
    with `phase=stage` and `package=both`, `native`, or `site`. Leave `staging_run`
    empty. Recovery rechecks the original tested native artifact and packs site
-   from the exact original release commit. It uploads the verified tarballs as
+   from the namespace-only copy of the exact original release commit. It uploads the verified tarballs as
    `recovery-verified-packages`, then submits each selected npm package using
    `npm stage publish` with `--ignore-scripts`, public access and the stage's
    fixed npm tag `release-0.4.2`. Record this workflow run ID.

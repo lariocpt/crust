@@ -91,10 +91,10 @@ not the Bun-native edition. Compiled crust embeds Bun; it is not Node-native.
 Linux and macOS are supported; this does not add Windows shell support.
 
 Native and loaded execute `crust site build|dev`. A compatible project
-`@crust/site` is selected relative to the config's project/workspace, not
+`@lariocpt/crust-site` is selected relative to the config's project/workspace, not
 shell cwd. A declared but missing, broken or incompatible project package
 fails without fallback. Only loaded falls back to its bundled site when
-there is no project selection. Pin `@crust/site` locally for editor types
+there is no project selection. Pin `@lariocpt/crust-site` locally for editor types
 and CI. Compiled core/mongo keep their nonzero site redirect.
 Runtime commands never install optional packages or expose loaded's private
 driver as a project import.

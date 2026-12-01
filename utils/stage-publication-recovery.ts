@@ -8,7 +8,7 @@ export const RECOVERY_COMMIT = "e162bdd919d3f231775381f9696450bb7fb9020b";
 const REGISTRY = "https://registry.npmjs.org";
 const TAG = `release-${RECOVERY_VERSION}`;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const PACKAGES = { native: "@lariocpt/crust-bun", site: "@crust/site" } as const;
+const PACKAGES = { native: "@lariocpt/crust-bun", site: "@lariocpt/crust-site" } as const;
 
 type Kind = keyof typeof PACKAGES;
 type Phase = "stage" | "verify-approved";

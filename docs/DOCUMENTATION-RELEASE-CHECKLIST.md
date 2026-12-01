@@ -269,9 +269,9 @@ releases require their own candidate review, approvals, validation, and
 publication evidence. Keep secrets, environment files, tokens, journals, and
 reports out of release review.
 
-## Site package (`@crust/site`) release gates — forward template
+## Site package (`@lariocpt/crust-site`) release gates — forward template
 
-The first release that ships `@crust/site` (published from the same `v*` tag
+The first release that ships `@lariocpt/crust-site` (published from the same `v*` tag
 as the crust binaries; see `docs/INTERNAL.md` for the packaging decision)
 adds these gates to the checklist above. They are preparation requirements,
 not claims — check each only with evidence from that release's run.
@@ -286,7 +286,7 @@ not claims — check each only with evidence from that release's run.
 - [ ] Root docs gates green on the same commit: `tests/docs-lint.test.ts`
       (includes the `site` stub lines and `skills/crust-site/SKILL.md`) and
       `tests/skills.test.ts` (the skill is embedded via `src/skillsData.ts`).
-- [ ] `release.yml` publishes `@crust/site` to npmjs.org from the same tag,
+- [ ] `release.yml` publishes `@lariocpt/crust-site` to npmjs.org from the same tag,
       after the binaries and launcher steps — it is a JS package (no new
       binaries), so the binary-before-launcher ordering invariant is untouched
       but the step must not precede the binary uploads.
@@ -294,7 +294,7 @@ not claims — check each only with evidence from that release's run.
       pages plus the Grammar:site gate running the site fence checker over the
       website's own pages (the crust repo cannot fail for website drift —
       see AGENTS.md, "Docs are part of the deliverable").
-- [ ] Published-package smoke: `bunx @crust/site build` and `bunx @crust/site
+- [ ] Published-package smoke: `bunx @lariocpt/crust-site build` and `bunx @lariocpt/crust-site
       dev` run from a scratch project against the published version (plain
       Bun >= 1.4), and `crust site build` from the published binary prints the
       redirect with a nonzero exit — never a silent 0, never `sh`'s 127.

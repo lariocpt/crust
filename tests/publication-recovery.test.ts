@@ -112,6 +112,11 @@ test("verification reuses the staging run's exact tarballs and never repacks the
   const packers = steps.filter((step) => step.run?.includes("npm pack"));
   expect(packers).toHaveLength(1);
   expect(packers[0].if).toBe("env.RECOVERY_PHASE == 'stage'");
+  expect(packers[0].run).toContain(
+    "verify-publication-recovery.py prepare-site release-source out/site-source",
+  );
+  expect(packers[0].run).toContain("npm pack ./out/site-source --ignore-scripts");
+  expect(packers[0].run).not.toContain("npm pack ./release-source");
   const reuse = steps.find((step) => step.name?.includes("exact tarballs from"));
   expect(reuse?.if).toBe("env.RECOVERY_PHASE == 'verify-approved'");
   expect(reuse?.with).toMatchObject({
@@ -123,6 +128,6 @@ test("verification reuses the staging run's exact tarballs and never repacks the
   const recheck = steps.find((step) => step.name === "Verify exact runtime-free recovery tarballs");
   expect(recheck?.if).toBeUndefined();
   expect(recheck?.run).toContain("native out/native/crust-bun.tgz");
-  expect(recheck?.run).toContain("site out/crust-site-0.4.2.tgz release-source");
+  expect(recheck?.run).toContain("site out/lariocpt-crust-site-0.4.2.tgz release-source");
   expect(steps.indexOf(recheck as Step)).toBeGreaterThan(steps.indexOf(reuse as Step));
 });

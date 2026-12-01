@@ -1,6 +1,6 @@
-# @crust/site — reference
+# @lariocpt/crust-site — reference
 
-`@crust/site` is the crust site generator: a static-site compiler with a
+`@lariocpt/crust-site` is the crust site generator: a static-site compiler with a
 fenced template API, strict content validation, and a publish contract that
 never corrupts your last good build. It ships as a **plain npm package run
 under Bun**. Bun-native and loaded crust also execute `crust site build|dev`;
@@ -24,7 +24,7 @@ narrowing are major; **diagnostic codes are never repurposed**.
 ## Install and requirements
 
 - **Bun >= 1.4.** The package is TypeScript source executed by Bun directly
-  (`bunx @crust/site build`); there is no compiled artifact and no transpile
+  (`bunx @lariocpt/crust-site build`); there is no compiled artifact and no transpile
   step. The asset pipeline is measured against Bun 1.4.4.
 - **Windows is supported for this package** under plain `bun`/`bunx`. The
   crust *binary* stays linux/darwin-only — see [Windows support](#windows-support).
@@ -32,15 +32,15 @@ narrowing are major; **diagnostic codes are never repurposed**.
   (it is only concatenated into canonical/og tags — nothing is fetched).
 
 ```sh
-bun add -d @crust/site     # or: bunx @crust/site build (no install)
+bun add -d @lariocpt/crust-site     # or: bunx @lariocpt/crust-site build (no install)
 ```
 
 Run it from the directory that holds `site.config.ts` (or pass the config
 path explicitly):
 
 ```sh
-bunx @crust/site build [configFile]   # render the site (default configFile: ./site.config.ts)
-bunx @crust/site dev   [configFile]   # dev server, rebuilds on change
+bunx @lariocpt/crust-site build [configFile]   # render the site (default configFile: ./site.config.ts)
+bunx @lariocpt/crust-site dev   [configFile]   # dev server, rebuilds on change
 ```
 
 ---
@@ -56,8 +56,8 @@ work.
 `site.config.ts`:
 
 ```ts
-import type { LayoutContext } from "@crust/site";
-import { defineSite, html } from "@crust/site";
+import type { LayoutContext } from "@lariocpt/crust-site";
+import { defineSite, html } from "@lariocpt/crust-site";
 
 export default defineSite({
   site: "https://example.dev",
@@ -114,7 +114,7 @@ that does not exist fails the build with `link.broken`.
 Then build:
 
 ```sh
-bunx @crust/site build
+bunx @lariocpt/crust-site build
 # crust-site: built 2 pages, 2 assets, 29 ms → /path/to/dist
 ```
 
@@ -949,7 +949,7 @@ package (exit 1, never a silent 0, never `sh`'s 127).
 
 ## Dev server contract
 
-`bunx @crust/site dev` serves the site from a **dev staging tree** and
+`bunx @lariocpt/crust-site dev` serves the site from a **dev staging tree** and
 **never writes to `output.directory`** — the output is only ever written by
 a production build's publish swap.
 
@@ -1124,5 +1124,5 @@ import type {
   TrailingSlash,
   UrlAttribute,
   UrlPolicyOptions,
-} from "@crust/site";
+} from "@lariocpt/crust-site";
 ```

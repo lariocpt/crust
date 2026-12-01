@@ -1,7 +1,7 @@
 {
-  "name": "@crust/site",
+  "name": "@lariocpt/crust-site",
   "version": "0.4.2",
-  "description": "The crust site generator: an SSG with a fenced html template API, run under plain Bun (bunx @crust/site build).",
+  "description": "The crust site generator: an SSG with a fenced html template API, run under plain Bun (bunx @lariocpt/crust-site build).",
   "license": "MIT",
   "engines": {
     "bun": ">=1.4"

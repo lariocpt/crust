@@ -92,9 +92,12 @@ jobs:
           github-token: ${{ github.token }}
           path: out/native
           merge-multiple: true
-      - name: Pack unchanged site source for staging only
+      - name: Pack namespace-corrected site source for staging only
         if: env.RECOVERY_PHASE == 'stage'
-        run: npm pack ./release-source/packages/site --ignore-scripts --pack-destination out
+        run: |
+          set -euo pipefail
+          python3 utils/verify-publication-recovery.py prepare-site release-source out/site-source
+          npm pack ./out/site-source --ignore-scripts --pack-destination out
       - name: Reuse the exact tarballs from the completed staging run
         if: env.RECOVERY_PHASE == 'verify-approved'
         uses: actions/download-artifact@v4
@@ -107,13 +110,13 @@ jobs:
         run: |
           set -euo pipefail
           python3 utils/verify-publication-recovery.py native out/native/crust-bun.tgz
-          python3 utils/verify-publication-recovery.py site out/crust-site-0.4.2.tgz release-source
+          python3 utils/verify-publication-recovery.py site out/lariocpt-crust-site-0.4.2.tgz release-source
       - uses: actions/upload-artifact@v4
         with:
           name: recovery-verified-packages
           path: |
             out/native/crust-bun.tgz
-            out/crust-site-0.4.2.tgz
+            out/lariocpt-crust-site-0.4.2.tgz
           if-no-files-found: error
       - name: Summarize scope
         run: |
@@ -243,7 +246,7 @@ jobs:
         with:
           name: recovery-verified-packages
           path: out
-      - run: python3 utils/verify-publication-recovery.py site out/crust-site-0.4.2.tgz release-source
+      - run: python3 utils/verify-publication-recovery.py site out/lariocpt-crust-site-0.4.2.tgz release-source
       - name: Verify npm publisher identity
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
@@ -251,4 +254,4 @@ jobs:
       - name: Stage site package or verify public bytes after maintainer approval
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: bun --no-env-file --config=/dev/null utils/stage-publication-recovery.ts site out/crust-site-0.4.2.tgz "$RECOVERY_PHASE"
+        run: bun --no-env-file --config=/dev/null utils/stage-publication-recovery.ts site out/lariocpt-crust-site-0.4.2.tgz "$RECOVERY_PHASE"

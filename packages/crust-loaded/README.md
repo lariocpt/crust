@@ -1,7 +1,7 @@
 # crust loaded
 
 A self-contained crust directory for Linux or macOS: private Bun 1.4.4, the
-native CLI, `@crust/site`, MongoDB's driver and their runtime dependencies.
+native CLI, `@lariocpt/crust-site`, MongoDB's driver and their runtime dependencies.
 MongoDB itself is not included.
 
 Keep the complete directory together. Run `./bin/crust --version`, or link
@@ -13,7 +13,7 @@ provider of the `crust` command.
 project package first, relative to the config's owning package/workspace.
 A declared but missing, broken or incompatible project dependency fails;
 it never silently falls back. Without a project selection, loaded uses its
-private site package. Install and pin `@crust/site` locally for editor types
+private site package. Install and pin `@lariocpt/crust-site` locally for editor types
 and reproducible CI. User config/fixture imports remain project-owned;
 loaded does not expose its private Mongo driver as a project dependency.
 

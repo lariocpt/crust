@@ -1,4 +1,4 @@
-# @crust/site
+# @lariocpt/crust-site
 
 The crust site generator: a static-site compiler with a **fenced template
 API** (interpolated values are escaped and range-tracked; a post-render
@@ -7,7 +7,7 @@ boundary), strict content validation that never reports a false pass,
 content-hashed assets, and a publish swap that never corrupts your last
 good build.
 
-It runs under **plain Bun (>= 1.4)** — `bunx @crust/site build` — or through
+It runs under **plain Bun (>= 1.4)** — `bunx @lariocpt/crust-site build` — or through
 `crust site build|dev` in Bun-native and loaded crust. Compiled core/mongo
 crust retain a nonzero redirect; loaded is a directory with private Bun,
 not another compiled binary. **Windows is supported for this package**
@@ -17,7 +17,7 @@ Native/loaded select the compatible installed site relative to the config's
 project/workspace (including hoisted workspaces), never just shell cwd.
 Declared but missing, broken or incompatible project packages fail without
 fallback. Only loaded uses its bundled site when no project site is selected.
-Runtime commands never install packages. Pin a local `@crust/site` for editor
+Runtime commands never install packages. Pin a local `@lariocpt/crust-site` for editor
 types and reproducible CI; loaded fallback supplies execution, not local types.
 
 Full reference: **[docs/USAGE.md](./docs/USAGE.md)**.
@@ -26,8 +26,8 @@ Full reference: **[docs/USAGE.md](./docs/USAGE.md)**.
 
 ```ts
 // site.config.ts
-import { defineSite, html } from "@crust/site";
-import type { LayoutContext } from "@crust/site";
+import { defineSite, html } from "@lariocpt/crust-site";
+import type { LayoutContext } from "@lariocpt/crust-site";
 
 export default defineSite({
   site: "https://example.dev",
@@ -50,9 +50,9 @@ Add a `content/index.md` whose first line is a `---` frontmatter block with
 a `title`, then:
 
 ```sh
-bun add -d @crust/site
-bunx @crust/site build   # → dist/index.html, 404.html, sitemap.xml, assets/site-<hash>.css
-bunx @crust/site dev     # dev server: drafts + banner, rebuilds on change
+bun add -d @lariocpt/crust-site
+bunx @lariocpt/crust-site build   # → dist/index.html, 404.html, sitemap.xml, assets/site-<hash>.css
+bunx @lariocpt/crust-site dev     # dev server: drafts + banner, rebuilds on change
 ```
 
 ## What you get

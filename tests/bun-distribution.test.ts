@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, realpathSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir, rm, stat, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import source from "../package.json" with { type: "json" };
@@ -12,6 +12,9 @@ let stage: string;
 let project: string;
 let installed: string;
 let command: string;
+let installedSite: string;
+const root = join(import.meta.dir, "..");
+const guards = ["--no-env-file", "--config=/dev/null"];
 
 async function run(
   argv: string[],
@@ -50,7 +53,7 @@ async function cli(
   args: string[],
   options: Parameters<typeof run>[1] = {},
 ): ReturnType<typeof run> {
-  return run([command, ...args], options);
+  return run([process.execPath, ...guards, "--no-install", command, ...args], options);
 }
 
 beforeAll(async () => {
@@ -61,7 +64,7 @@ beforeAll(async () => {
   if (!process.env.CRUST_BUN_TEST_TARBALL) {
     stage = await buildBunPackage(join(dir, "stage"));
     const packed = await run(
-      [process.execPath, "pm", "pack", "--ignore-scripts", "--filename", tarball],
+      [process.execPath, ...guards, "pm", "pack", "--ignore-scripts", "--filename", tarball],
       { cwd: stage },
     );
     expect(packed.code).toBe(0);
@@ -74,7 +77,13 @@ beforeAll(async () => {
       dependencies: { "@lariocpt/crust-bun": `file:${tarball}` },
     }),
   );
-  const added = await run([process.execPath, "install", "--ignore-scripts", "--offline"]);
+  const added = await run([
+    process.execPath,
+    ...guards,
+    "install",
+    "--ignore-scripts",
+    "--offline",
+  ]);
   expect(added.code).toBe(0);
   installed = join(project, "node_modules/@lariocpt/crust-bun");
   command = join(project, "node_modules/.bin/crust");
@@ -116,7 +125,16 @@ describe("Bun-native installed distribution", () => {
     expect(await Bun.file(join(installed, "README.md")).text()).toContain("Bun >= 1.4");
   });
 
-  test("the installed bin runs directly and reports the source stamp and running runtime", async () => {
+  test("the installed bin targets an executable bundle with the Bun shebang", async () => {
+    const target = join(installed, "dist/crust.js");
+    expect(realpathSync(command)).toBe(realpathSync(target));
+    const metadata = await stat(command);
+    expect(metadata.isFile()).toBe(true);
+    expect(metadata.mode & 0o111).toBe(0o111);
+    expect((await Bun.file(command).text()).split("\n")[0]).toBe("#!/usr/bin/env bun");
+  });
+
+  test("the installed bin runs under guarded Bun and reports the source stamp and running runtime", async () => {
     expect(await cli(["--version"])).toEqual({
       code: 0,
       stdout: `crust ${source.version}\n`,
@@ -322,4 +340,261 @@ export class MongoClient {
     expect(replies[3].result.isError).toBe(true);
     expect(replies[3].result.content[0].text).toContain("exit 7");
   });
+});
+
+describe("native artifact site compatibility", () => {
+  beforeAll(async () => {
+    const tarball = join(dir, "site.tgz");
+    const packed = await run(
+      [process.execPath, ...guards, "pm", "pack", "--ignore-scripts", "--filename", tarball],
+      { cwd: join(root, "packages/site") },
+    );
+    expect(packed.code).toBe(0);
+    const host = join(dir, "site-dependency-host");
+    await Bun.write(
+      join(host, "package.json"),
+      JSON.stringify({
+        private: true,
+        dependencies: { "@lariocpt/crust-site": `file:${tarball}` },
+      }),
+    );
+    const added = await run(
+      [process.execPath, ...guards, "install", "--ignore-scripts", "--offline"],
+      { cwd: host },
+    );
+    expect(added.code).toBe(0);
+    installedSite = join(host, "node_modules/@lariocpt/crust-site");
+  }, 30_000);
+
+  async function siteProject(name: string, dependency = true): Promise<string> {
+    const cwd = join(dir, name);
+    await cp(join(root, "packages/site/tests/fixtures/docs-example"), cwd, {
+      recursive: true,
+    });
+    await Bun.write(
+      join(cwd, "package.json"),
+      JSON.stringify({
+        private: true,
+        devDependencies: { "@lariocpt/crust-site": "^0.4.2" },
+      }),
+    );
+    const config = join(cwd, "site.config.ts");
+    await Bun.write(
+      config,
+      (await Bun.file(config).text()).replaceAll(
+        '"../../../src/index.ts"',
+        '"@lariocpt/crust-site"',
+      ),
+    );
+    if (dependency) {
+      await mkdir(join(cwd, "node_modules/@lariocpt"), { recursive: true });
+      await symlink(installedSite, join(cwd, "node_modules/@lariocpt/crust-site"), "dir");
+    }
+    return cwd;
+  }
+
+  test("native artifact declares only the canonical optional site peer", async () => {
+    const pkg = await Bun.file(join(installed, "package.json")).json();
+    expect(pkg.peerDependencies["@lariocpt/crust-site"]).toBe("^0.4.2");
+    expect(pkg.peerDependenciesMeta["@lariocpt/crust-site"]).toEqual({ optional: true });
+    expect(pkg.peerDependencies).not.toHaveProperty("@crust/site");
+    expect(pkg.peerDependenciesMeta).not.toHaveProperty("@crust/site");
+  });
+
+  test("native artifact builds real assets with one config/layout HTML identity", async () => {
+    const cwd = await siteProject("native-site-build");
+    const config = join(cwd, "site.config.ts");
+    await Bun.write(
+      join(cwd, "layout.ts"),
+      'import {html} from "@lariocpt/crust-site";\nexport const badge = html`<aside>shared-layout-brand</aside>`;\n',
+    );
+    await Bun.write(
+      config,
+      `import {badge} from "./layout.ts";\n${(await Bun.file(config).text()).replace(
+        "<footer>",
+        `\${badge}<footer>`,
+      )}`,
+    );
+    const result = await cli(["site", "build", config], { cwd: project });
+    expect(result.code).toBe(0);
+    expect(result.stderr).toContain("using project @lariocpt/crust-site");
+    expect(result.stdout).toContain("built 2 pages");
+    const html = await Bun.file(join(cwd, "dist/index.html")).text();
+    expect(html).toContain("<title>Home</title>");
+    expect(html).toContain("<aside>shared-layout-brand</aside>");
+    const assets = await readdir(join(cwd, "dist/assets"));
+    expect(assets.some((name) => /^main-.+\.js$/.test(name))).toBe(true);
+    expect(assets.some((name) => /^site-.+\.css$/.test(name))).toBe(true);
+  });
+
+  test("native artifact rejects a layout from another HTML module instance", async () => {
+    const cwd = await siteProject("native-site-conflicting-brand");
+    const config = join(cwd, "site.config.ts");
+    await Bun.write(
+      config,
+      (await Bun.file(config).text()).replace(
+        'import { defineSite, html } from "@lariocpt/crust-site";',
+        `import { defineSite } from "@lariocpt/crust-site";\nimport { html } from ${JSON.stringify(join(root, "packages/site/src/index.ts"))};`,
+      ),
+    );
+    const result = await cli(["site", "build", config]);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("render.bad-result");
+    expect(result.stdout).not.toContain("built ");
+    expect(await Bun.file(join(cwd, "dist/index.html")).exists()).toBe(false);
+  });
+
+  test("native artifact enforces the project's declared site version range", async () => {
+    const cwd = await siteProject("native-site-declared-range");
+    await Bun.write(
+      join(cwd, "package.json"),
+      JSON.stringify({ devDependencies: { "@lariocpt/crust-site": "^0.5.0" } }),
+    );
+    const result = await cli(["site", "build", join(cwd, "site.config.ts")]);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("does not satisfy ^0.5.0");
+    expect(await Bun.file(join(cwd, "dist/index.html")).exists()).toBe(false);
+  });
+
+  test("native artifact resolves a hoisted workspace peer from the config, not cwd", async () => {
+    const workspace = join(dir, "native-site-workspace");
+    const cwd = await siteProject("native-site-workspace/apps/docs", false);
+    await Bun.write(
+      join(workspace, "package.json"),
+      JSON.stringify({ private: true, workspaces: ["apps/*"] }),
+    );
+    await mkdir(join(workspace, "node_modules/@lariocpt"), { recursive: true });
+    await symlink(installedSite, join(workspace, "node_modules/@lariocpt/crust-site"), "dir");
+    const result = await cli(["site", "build", join(cwd, "site.config.ts")]);
+    expect(result.code).toBe(0);
+    expect(result.stderr).toContain("using project @lariocpt/crust-site");
+    expect(await Bun.file(join(cwd, "dist/index.html")).exists()).toBe(true);
+  });
+
+  for (const [name, changes, diagnostic] of [
+    ["identity", { name: "@crust/site" }, "incompatible project"],
+    ["version", { version: "9.0.0" }, "incompatible project"],
+    ["adapter", { crust: { siteAdapter: 999 } }, "incompatible project"],
+    ["engine", { engines: { bun: ">=99" } }, "requires Bun"],
+    ["entry", { bin: { "crust-site": "./missing.ts" } }, "broken project"],
+  ] as const) {
+    test(`native artifact rejects incompatible site ${name} before running its CLI`, async () => {
+      const cwd = await siteProject(`native-site-invalid-${name}`, false);
+      const target = join(cwd, "node_modules/@lariocpt/crust-site");
+      const manifest = await Bun.file(join(installedSite, "package.json")).json();
+      await Bun.write(join(target, "package.json"), JSON.stringify({ ...manifest, ...changes }));
+      await Bun.write(
+        join(target, "src/cli.ts"),
+        'console.log("UNEXPECTED_SITE_EXECUTION"); process.exit(0);',
+      );
+      const result = await cli(["site", "build", join(cwd, "site.config.ts")]);
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain(diagnostic);
+      expect(result.stdout).not.toContain("UNEXPECTED_SITE_EXECUTION");
+      expect(await Bun.file(join(cwd, "dist/index.html")).exists()).toBe(false);
+    });
+  }
+
+  test("native artifact never falls back for missing or broken declared peers", async () => {
+    const cwd = await siteProject("native-site-missing", false);
+    const args = ["site", "build", join(cwd, "site.config.ts")];
+    const missing = await cli(args);
+    expect(missing.code).toBe(1);
+    expect(missing.stderr).toContain("not installed");
+    await mkdir(join(cwd, "node_modules/@lariocpt"), { recursive: true });
+    await symlink(join(dir, "nonexistent-site"), join(cwd, "node_modules/@lariocpt/crust-site"));
+    const broken = await cli(args);
+    expect(broken.code).toBe(1);
+    expect(broken.stderr).toContain("broken project");
+    expect(await Bun.file(join(cwd, "dist/index.html")).exists()).toBe(false);
+  });
+
+  test("native artifact dev restarts on config edits and stops its worker", async () => {
+    const cwd = await siteProject("native-site-dev");
+    const config = join(cwd, "site.config.ts");
+    await Bun.write(
+      config,
+      `if (process.env.CRUST_SITE_DEV_WORKER !== "1") throw new Error("Expected dev worker");
+console.error("NATIVE_WORKER_PROBE " + JSON.stringify({pid: process.pid, args: process.execArgv}));
+${await Bun.file(config).text()}`,
+    );
+    const child = Bun.spawn(
+      [process.execPath, ...guards, "--no-install", command, "site", "dev", config],
+      {
+        cwd,
+        env: { ...process.env, CRUST_CONFIG: "/dev/null", NODE_PATH: "" },
+        stdin: "ignore",
+        stdout: "pipe",
+        stderr: "pipe",
+        detached: true,
+      },
+    );
+    let output = "";
+    let errors = "";
+    const pump = async (stream: ReadableStream<Uint8Array>, append: (text: string) => void) => {
+      for await (const part of stream) append(new TextDecoder().decode(part));
+    };
+    const streams = [
+      pump(child.stdout, (text) => {
+        output += text;
+      }),
+      pump(child.stderr, (text) => {
+        errors += text;
+      }),
+    ];
+    const until = async (ready: () => boolean) => {
+      const deadline = Date.now() + 10_000;
+      while (!ready()) {
+        if (Date.now() > deadline || child.exitCode !== null) {
+          throw new Error(`native dev readiness failed: ${output}\n${errors}`);
+        }
+        await Bun.sleep(25);
+      }
+    };
+    const workers = (text = errors): { pid: number; args: string[] }[] =>
+      [...text.matchAll(/^NATIVE_WORKER_PROBE ([^\r\n]+)\r?\n/gm)].map((match) =>
+        JSON.parse(match[1]),
+      );
+    const assertGuards = (worker: { pid: number; args: string[] }): void => {
+      expect(worker.pid).not.toBe(child.pid);
+      for (const flag of [...guards, "--no-install"]) expect(worker.args).toContain(flag);
+    };
+    try {
+      const record = { pid: 123, args: [...guards, "--no-install"] };
+      const probe = `NATIVE_WORKER_PROBE ${JSON.stringify(record)}`;
+      expect(workers(probe.slice(0, -2))).toEqual([]);
+      expect(workers(probe)).toEqual([]);
+      expect(workers(`${probe}\n${probe.slice(0, -2)}`)).toEqual([record]);
+      expect(workers(`${probe}\r\n`)).toEqual([record]);
+      await until(() => /http:\/\/[^\s]+/.test(output) && workers().length > 0);
+      const firstWorker = workers()[0];
+      assertGuards(firstWorker);
+      const first = output.match(/http:\/\/[^\s]+/)?.[0] as string;
+      expect((await fetch(first)).status).toBe(200);
+      await Bun.write(config, `${await Bun.file(config).text()}\n// native restart probe\n`);
+      await until(
+        () =>
+          (output.match(/http:\/\/[^\s]+/g) ?? []).length >= 2 &&
+          workers().some((worker) => worker.pid !== firstWorker.pid),
+      );
+      const restartedWorker = workers().find((worker) => worker.pid !== firstWorker.pid);
+      expect(restartedWorker).toBeDefined();
+      assertGuards(restartedWorker as { pid: number; args: string[] });
+      expect(errors).toContain("restarting the dev worker");
+      const urls = output.match(/http:\/\/[^\s]+/g) ?? [];
+      expect((await fetch(urls.at(-1) as string)).status).toBe(200);
+      child.kill("SIGTERM");
+      expect(await Promise.race([child.exited, Bun.sleep(5_000).then(() => -1)])).toBe(143);
+      await Promise.all(streams);
+      for (const url of urls) await expect(fetch(url)).rejects.toThrow();
+    } finally {
+      try {
+        process.kill(-child.pid, "SIGKILL");
+      } catch {
+        // The process group already stopped.
+      }
+      await child.exited;
+      await Promise.all(streams);
+    }
+  }, 30_000);
 });
