@@ -281,29 +281,25 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
       - run: bun install --frozen-lockfile --ignore-scripts
-      - name: Build both compiled variants for all platforms
+      - name: Build compiled core for all platforms
         run: |
           set -euo pipefail
           mkdir -p out
           for target in linux-x64 linux-arm64 darwin-x64 darwin-arm64; do
             bun build --compile --minify --bytecode --target="bun-$target" --outfile "out/crust-$target" src/index.ts
-            bun build --compile --minify --bytecode --target="bun-$target" --outfile "out/crust-$target-mongo" src/index-mongo.ts
           done
           chmod 0755 out/crust-*
           test "$(./out/crust-linux-x64 --version)" = "crust ${{ steps.version.outputs.version }}"
           test "$(./out/crust-linux-x64 --build-info | jq -r .gitCommit)" = "${{ steps.version.outputs.commit }}"
-      - name: Verify honest compiled Mongo variants
+      - name: Verify compiled core rejects unavailable Mongo support
         run: |
           set -euo pipefail
           export MONGODB_URI="mongodb://127.0.0.1:1/x?serverSelectionTimeoutMS=100" CRUST_CONFIG=/dev/null
           set +e
           clean=$(./out/crust-linux-x64 -c 'mongo "db.x.find({})"' 2>&1); clean_code=$?
-          bundled=$(./out/crust-linux-x64-mongo -c 'mongo "db.x.find({})"' 2>&1); bundled_code=$?
           set -e
-          test "$clean_code" -ne 0 && test "$bundled_code" -ne 0
+          test "$clean_code" -ne 0
           echo "$clean" | grep -q '@lariocpt/crust-mongo'
-          if echo "$bundled" | grep -q '@lariocpt/crust-mongo'; then exit 1; fi
-          echo "$bundled" | grep -Ei 'connect|selection|ECONNREFUSED'
       - uses: actions/download-artifact@v4
         with:
           pattern: loaded-*
@@ -359,18 +355,18 @@ jobs:
           export COMMIT="$(git rev-parse HEAD)"
           bun -e 'const p=await Bun.file("package.json").json(); p.version=process.env.VERSION; p.gitCommit=process.env.COMMIT; await Bun.write("package.json",JSON.stringify(p,null,2)+"\n")'
           bun packages/crust-loaded/stage-npm.ts
-          for variant in core mongo; do
+          for variant in core; do
             destination="out/npm-$variant"
             cp -r npm "$destination"
             cp -r skills "$destination/skills"
-            name="@lariocpt/crust"; test "$variant" != mongo || name="@lariocpt/crust-mongo"
+            name="@lariocpt/crust"
             jq --arg v "$VERSION" --arg name "$name" --arg variant "$variant" --arg repo "${{ github.repository }}" \
               '.name=$name | .version=$v | .crust.source="github" | .crust.repo=$repo |
                .os=["linux","darwin"] | .cpu=["x64","arm64"] | del(.publishConfig) |
-               if $variant=="mongo" then .crust.variant="mongo" else del(.crust.variant) end' \
+               del(.crust.variant)' \
               npm/package.json > "$destination/package.json"
           done
-          for dir in packages/site out/npm-core out/npm-mongo out/npm-loaded; do
+          for dir in packages/site out/npm-core out/npm-loaded; do
             npm pack "./$dir" --dry-run --ignore-scripts
           done
       - name: Publish site dependency before native and loaded
@@ -390,7 +386,7 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           set -euo pipefail
-          for dir in out/npm-core out/npm-mongo out/npm-loaded; do
+          for dir in out/npm-core out/npm-loaded; do
             name=$(node -p "require('./$dir/package.json').name")
             version=$(node -p "require('./$dir/package.json').version")
             tag=latest; case "$version" in *-*) tag=next ;; esac
@@ -404,7 +400,7 @@ jobs:
         run: |
           set -euo pipefail
           npm config set //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
-          for dir in out/npm-core out/npm-mongo out/npm-loaded; do
+          for dir in out/npm-core out/npm-loaded; do
             name=$(node -p "require('./$dir/package.json').name")
             version=$(node -p "require('./$dir/package.json').version")
             tag=latest; case "$version" in *-*) tag=next ;; esac
