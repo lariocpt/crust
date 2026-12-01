@@ -275,6 +275,10 @@ test("publisher passes absolute local archive paths to npm on both registries", 
 test("registry channels accept explicit npm text but reject ambiguous or malformed output", () => {
   expect(parseRegistryChannels("{}")).toEqual({});
   expect(parseRegistryChannels('{"latest":"0.4.2"}')).toEqual({ latest: "0.4.2" });
+  expect(parseRegistryChannels('[{"latest":"0.0.0-stage","release-0.4.2":"0.4.2"}]')).toEqual({
+    latest: "0.0.0-stage",
+    "release-0.4.2": "0.4.2",
+  });
   expect(
     parseRegistryChannels("latest: 0.4.2\nnext: 0.4.3-rc.1\nrelease-0.4.2: 0.4.2\n", true),
   ).toEqual({ latest: "0.4.2", next: "0.4.3-rc.1", "release-0.4.2": "0.4.2" });
@@ -283,6 +287,13 @@ test("registry channels accept explicit npm text but reject ambiguous or malform
     "",
     "null",
     "[]",
+    "[null]",
+    "[[]]",
+    '[{"latest":"0.4.2"},{"latest":"0.4.2"}]',
+    '[{"latest":"0.4.2"},{"latest":"9.0.0"}]',
+    '[{"latest":null}]',
+    '[{"latest":"garbage"}]',
+    '["latest: 0.4.2"]',
     '"latest"',
     '{"latest":null}',
     '{"latest":"garbage"}',

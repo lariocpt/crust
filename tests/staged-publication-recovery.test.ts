@@ -296,6 +296,61 @@ test("public verification precedes channel promotion and never regresses latest"
   }
 });
 
+test("npm 12 singleton channel maps support verified promotion without regression", async () => {
+  for (const kind of ["native", "site"] as const) {
+    for (const latest of ["0.0.0-stage", "0.4.2", "9.0.0"]) {
+      const { state, dependencies } = harness(kind);
+      state.published = true;
+      state.channels.latest = latest;
+      const npm = dependencies.npm;
+      dependencies.npm = async (args) => {
+        const response = await npm(args);
+        if (args[0] === "view" && args[2] === "dist-tags") {
+          response.stdout = JSON.stringify([JSON.parse(response.stdout)]);
+        }
+        return response;
+      };
+      expect((await recoverPublication(kind, archive, "verify-approved", dependencies)).state).toBe(
+        "published",
+      );
+      expect(state.downloads).toEqual(["public"]);
+      expect(state.channels.latest).toBe(latest === "0.0.0-stage" ? RECOVERY_VERSION : latest);
+      expect(state.calls.filter((args) => args[0] === "dist-tag")).toHaveLength(
+        latest === "0.0.0-stage" ? 1 : 0,
+      );
+      expect(
+        state.calls.filter((args) => args[0] === "view" && args[2] === "dist-tags"),
+      ).toHaveLength(latest === "0.0.0-stage" ? 2 : 1);
+    }
+  }
+});
+
+test("ambiguous or invalid channel maps never promote either recovery package", async () => {
+  for (const kind of ["native", "site"] as const) {
+    for (const stdout of [
+      "[]",
+      "[null]",
+      '[{"latest":"0.0.0-stage","release-0.4.2":"0.4.2"},{}]',
+      '[{"latest":"0.0.0-stage"}]',
+      '[{"latest":"invalid","release-0.4.2":"0.4.2"}]',
+    ]) {
+      const { state, dependencies } = harness(kind);
+      state.published = true;
+      const npm = dependencies.npm;
+      dependencies.npm = async (args) => {
+        const response = await npm(args);
+        if (args[0] === "view" && args[2] === "dist-tags") response.stdout = stdout;
+        return response;
+      };
+      await expect(
+        recoverPublication(kind, archive, "verify-approved", dependencies),
+      ).rejects.toThrow();
+      expect(state.calls.some((args) => args[0] === "dist-tag")).toBe(false);
+      expect(state.uploaded).toBe(false);
+    }
+  }
+});
+
 test("public identity and tarball mismatches cannot promote channels", async () => {
   for (const kind of ["native", "site"] as const) {
     for (const change of [

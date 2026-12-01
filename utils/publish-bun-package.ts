@@ -127,6 +127,12 @@ export function parseRegistryChannels(stdout: string, allowText = false): Record
     }
     channels = parsed;
   }
+  // npm 12 wraps `view PACKAGE dist-tags --json` in a singleton array.
+  // Never select among multiple maps, even when their entries agree.
+  if (Array.isArray(channels)) {
+    if (channels.length !== 1) throw new Error("invalid registry channel map");
+    channels = channels[0];
+  }
   if (!channels || typeof channels !== "object" || Array.isArray(channels)) {
     throw new Error("invalid registry channel map");
   }
