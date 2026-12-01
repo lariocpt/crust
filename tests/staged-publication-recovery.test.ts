@@ -221,7 +221,7 @@ test("validation polling is bounded and a later run can reuse the uploaded stage
   await expect(recoverPublication("native", archive, "stage", dependencies)).rejects.toThrow(
     "still validating",
   );
-  expect(state.pauses).toBe(4);
+  expect(state.pauses).toBe(60);
   expect(state.downloads).toEqual([]);
   state.details.status = "staged";
   expect((await recoverPublication("native", archive, "stage", dependencies)).state).toBe(
@@ -233,11 +233,14 @@ test("validation polling is bounded and a later run can reuse the uploaded stage
   waiting.state.pending = true;
   waiting.state.details.status = "validating";
   waiting.dependencies.pause = async () => {
-    waiting.state.details.status = "awaiting_approval";
+    waiting.state.pauses++;
+    if (waiting.state.pauses === 60) waiting.state.details.status = "awaiting_approval";
   };
   expect((await recoverPublication("native", archive, "stage", waiting.dependencies)).stageId).toBe(
     id,
   );
+  expect(waiting.state.pauses).toBe(60);
+  expect(waiting.state.uploaded).toBe(false);
 });
 
 test("an uncertain upload is never retried automatically", async () => {
@@ -333,6 +336,44 @@ test("public identity and tarball mismatches cannot promote channels", async () 
     recoverPublication("native", archive, "verify-approved", dependencies),
   ).rejects.toThrow("public tarball differs");
   expect(state.calls).toHaveLength(1);
+});
+
+test("exact-version singleton metadata arrays retain all publication identity checks", async () => {
+  for (const kind of ["native", "site"] as const) {
+    const { state, dependencies } = harness(kind);
+    state.published = true;
+    const npm = dependencies.npm;
+    dependencies.npm = async (args) => {
+      const response = await npm(args);
+      if (args[0] === "view" && args[1].includes("@0.4.2")) {
+        response.stdout = JSON.stringify([JSON.parse(response.stdout)]);
+      }
+      return response;
+    };
+    expect((await recoverPublication(kind, archive, "verify-approved", dependencies)).state).toBe(
+      "published",
+    );
+    expect(state.downloads).toEqual(["public"]);
+    state.metadata.dist.integrity = "sha512-wrong";
+    await expect(recoverPublication(kind, archive, "stage", dependencies)).rejects.toThrow(
+      "refusing replacement",
+    );
+    expect(state.uploaded).toBe(false);
+  }
+});
+
+test("malformed or ambiguous successful lookups never upload or promote", async () => {
+  for (const text of ["", "not JSON", "null", "[]", "[null]", "[{}]", "[{},{}]", '"text"', "42"]) {
+    const { state, dependencies } = harness();
+    dependencies.npm = async (args) => {
+      state.calls.push(args);
+      return { code: 0, stdout: text, stderr: "" };
+    };
+    await expect(recoverPublication("native", archive, "stage", dependencies)).rejects.toThrow();
+    expect(state.calls).toHaveLength(1);
+    expect(state.downloads).toEqual([]);
+    expect(state.uploaded).toBe(false);
+  }
 });
 
 test("lookup, download, tag and promotion errors fail closed", async () => {

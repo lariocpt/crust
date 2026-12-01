@@ -151,7 +151,7 @@ async function runTsc() {
     [
       process.execPath,
       "--no-env-file",
-      "--config=/dev/null",
+      `--config=${fileURLToPath(new URL("./empty-bunfig.toml", import.meta.url))}`,
       fileURLToPath(import.meta.resolve("typescript/bin/tsc")),
       "--noEmit",
       "-p",

@@ -9,6 +9,7 @@ const REGISTRY = "https://registry.npmjs.org";
 const TAG = `release-${RECOVERY_VERSION}`;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PACKAGES = { native: "@lariocpt/crust-bun", site: "@lariocpt/crust-site" } as const;
+const VALIDATION_ATTEMPTS = 61;
 
 type Kind = keyof typeof PACKAGES;
 type Phase = "stage" | "verify-approved";
@@ -42,6 +43,22 @@ function object(value: unknown): Record<string, unknown> {
     throw new Error("invalid registry object");
   }
   return value as Record<string, unknown>;
+}
+
+function publicationMetadata(text: string): Record<string, unknown> {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    throw new Error("invalid publication metadata: expected JSON object or singleton array");
+  }
+  // npm versions can wrap an exact-version lookup in an array. Never choose
+  // from multiple entries: identity and digest checks below still apply.
+  if (Array.isArray(value)) {
+    if (value.length !== 1) throw new Error("ambiguous publication metadata");
+    value = value[0];
+  }
+  return object(value);
 }
 
 function digest(bytes: Uint8Array, algorithm: "sha1" | "sha512"): string {
@@ -99,7 +116,7 @@ const defaults: Dependencies = {
   },
   downloadStage: (id) => download(`${REGISTRY}/-/stage/${id}/tarball`, true),
   downloadPublic: (url) => download(url, false),
-  pause: () => new Promise((done) => setTimeout(done, 2_000)),
+  pause: () => new Promise((done) => setTimeout(done, 5_000)),
 };
 
 export async function recoverPublication(
@@ -128,7 +145,7 @@ export async function recoverPublication(
 
   const publication = await call(["view", `${packageName}@${RECOVERY_VERSION}`, "--json"]);
   if (publication.code === 0) {
-    const metadata = object(JSON.parse(publication.stdout));
+    const metadata = publicationMetadata(publication.stdout);
     const dist = object(metadata.dist);
     if (
       metadata.name !== packageName ||
@@ -199,7 +216,7 @@ export async function recoverPublication(
   }
 
   const id = pending.id;
-  for (let attempt = 0; attempt < 5; attempt++) {
+  for (let attempt = 0; attempt < VALIDATION_ATTEMPTS; attempt++) {
     const details = stage(
       JSON.parse(await requireCall(["stage", "view", id, "--json"], "stage inspection")),
     );
@@ -222,7 +239,7 @@ export async function recoverPublication(
     }
     if (details.status !== "validating")
       throw new Error(`stage is not reviewable: ${details.status}`);
-    if (attempt < 4) await dependencies.pause();
+    if (attempt < VALIDATION_ATTEMPTS - 1) await dependencies.pause();
   }
   throw new Error(`stage ${id} is still validating; rerun staging after npm validation finishes`);
 }

@@ -18,7 +18,12 @@ const guards = ["--no-env-file", "--config=/dev/null"];
 
 async function run(
   argv: string[],
-  options: { cwd?: string; stdin?: string; env?: Record<string, string> } = {},
+  options: {
+    cwd?: string;
+    stdin?: string;
+    env?: Record<string, string>;
+    timeoutMs?: number;
+  } = {},
 ): Promise<{ code: number; stdout: string; stderr: string }> {
   const proc = Bun.spawn(argv, {
     cwd: options.cwd ?? project,
@@ -35,7 +40,7 @@ async function run(
       ...options.env,
     },
   });
-  const timeout = setTimeout(() => proc.kill("SIGKILL"), 15_000);
+  const timeout = setTimeout(() => proc.kill("SIGKILL"), options.timeoutMs ?? 15_000);
   try {
     const [stdout, stderr, code] = await Promise.all([
       new Response(proc.stdout).text(),
@@ -359,12 +364,17 @@ describe("native artifact site compatibility", () => {
       }),
     );
     const added = await run(
-      [process.execPath, ...guards, "install", "--ignore-scripts", "--offline"],
-      { cwd: host },
+      // Unlike the dependency-free native archive, site needs registry dependencies.
+      [process.execPath, ...guards, "install", "--ignore-scripts"],
+      { cwd: host, timeoutMs: 120_000 },
     );
-    expect(added.code).toBe(0);
+    if (added.code !== 0) {
+      throw new Error(
+        `site fixture install failed (${added.code})\n${added.stdout}${added.stderr}`,
+      );
+    }
     installedSite = join(host, "node_modules/@lariocpt/crust-site");
-  }, 30_000);
+  }, 150_000);
 
   async function siteProject(name: string, dependency = true): Promise<string> {
     const cwd = join(dir, name);

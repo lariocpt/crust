@@ -64,7 +64,12 @@ test.each([
 
 test("documentation gate: every ```ts fence typechecks and every diagnostic code is documented", async () => {
   const proc = Bun.spawn(
-    [process.execPath, "--no-env-file", "--config=/dev/null", "scripts/lint-docs.mjs"],
+    [
+      process.execPath,
+      "--no-env-file",
+      "--config=scripts/empty-bunfig.toml",
+      "scripts/lint-docs.mjs",
+    ],
     { cwd: PKG, stdout: "pipe", stderr: "pipe" },
   );
   const [code, out, err] = await Promise.all([
