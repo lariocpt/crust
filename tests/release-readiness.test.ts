@@ -84,3 +84,16 @@ test("public release waits for readiness and archives before dependency-ordered 
   );
   expect(lan).toContain("exact loaded archive row missing");
 });
+
+test("future releases replace Mongo edition production with gated loaded archives", async () => {
+  const release = await Bun.file(join(root, ".github/workflows/release.yml")).text();
+  expect(release).not.toContain("src/index-mongo.ts");
+  expect(release).not.toContain("out/npm-mongo");
+  expect(release).not.toContain("for variant in core mongo");
+  expect(release).toContain("needs: readiness");
+  expect(release).toContain("needs: [readiness, loaded]");
+  expect(release).toContain("out/npm-core out/npm-loaded");
+  expect(release).not.toContain("npm deprecate");
+  expect(await Bun.file(join(root, "src/index-mongo.ts")).exists()).toBe(true);
+  expect(await Bun.file(join(root, "install.sh")).text()).toContain("crust-mongo");
+});

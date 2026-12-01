@@ -15,8 +15,8 @@
 #   --dir <path>      CRUST_INSTALL_DIR   install directory (default: ~/.local/bin)
 #   --repo <o/r>      CRUST_GITHUB_REPO   source repository (default: lariocpt/crust)
 #                     CRUST_DOWNLOAD_BASE base URL holding the assets, for a mirror or a test
-#   crust-mongo       positional: install the mongo-bundled variant instead of the clean
-#                     binary (asset crust-<os>-<arch>-mongo). `bash -s -- crust-mongo`
+#   crust-mongo       historical Mongo variant; requires --version <historical-tag>
+#                     (asset crust-<os>-<arch>-mongo); no latest Mongo edition
 set -euo pipefail
 
 REPO="${CRUST_GITHUB_REPO:-lariocpt/crust}"
@@ -44,6 +44,14 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$VERSION" ] || die "--version needs a value"
 [ -n "$INSTALL_DIR" ] || die "--dir needs a value"
+
+if [ "$VARIANT" = mongo ] && [ "$VERSION" = latest ]; then
+  die "the separate Mongo edition is retired from future releases; latest has no Mongo edition.
+  To install a historical Mongo release, specify --version <historical-tag>
+  (or CRUST_VERSION) for a release containing Mongo assets.
+  Loaded is the intended successor; consult its rollout status before migrating:
+  https://github.com/$REPO/blob/main/docs/LOADED-ROLLOUT.md"
+fi
 
 # Platform support is decided BEFORE tool availability: telling an Alpine user
 # "curl is required" hides the real answer, which is that no binary exists for them.
