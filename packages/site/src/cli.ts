@@ -174,7 +174,9 @@ async function runDevWrapper(configFile: string | undefined): Promise<number> {
       child = Bun.spawn(
         [
           process.execPath,
-          ...(process.env.CRUST_SITE_NO_INSTALL === "1" ? ["--no-install"] : []),
+          ...(process.env.CRUST_SITE_NO_INSTALL === "1"
+            ? ["--no-env-file", "--config=/dev/null", "--no-install"]
+            : []),
           script,
           ...args,
         ],

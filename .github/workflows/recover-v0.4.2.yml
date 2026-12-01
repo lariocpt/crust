@@ -1,0 +1,257 @@
+name: Recover runtime-free v0.4.2 packages
+
+on:
+  push:
+    branches: ["release/recover-v0.4.2"]
+  workflow_dispatch:
+    inputs:
+      phase:
+        description: "Stage for npm maintainer review, or verify after npm approval"
+        type: choice
+        options: [stage, verify-approved]
+        default: stage
+        required: true
+      package:
+        description: "Recover both npm packages or one independently"
+        type: choice
+        options: [both, native, site]
+        default: both
+        required: true
+      staging_run:
+        description: "For verify-approved: completed staging run ID containing the exact tarballs"
+        type: string
+        required: false
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  RELEASE_COMMIT: e162bdd919d3f231775381f9696450bb7fb9020b
+  RELEASE_RUN: "46428349165"
+  NATIVE_ARTIFACT: "15382612356"
+  RECOVERY_PHASE: ${{ inputs.phase || 'stage' }}
+  STAGING_RUN: ${{ inputs.staging_run }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          ref: e162bdd919d3f231775381f9696450bb7fb9020b
+          path: release-source
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - name: Test recovery safeguards
+        run: |
+          set -euo pipefail
+          bun test --no-env-file --config=/dev/null tests/publication-recovery.test.ts tests/staged-publication-recovery.test.ts tests/bun-publication.test.ts tests/release-readiness.test.ts
+          PYTHONDONTWRITEBYTECODE=1 python3 utils/test_publication_recovery.py
+      - name: Validate recovery phase and approved-run provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          case "$RECOVERY_PHASE" in
+            stage)
+              test -z "$STAGING_RUN"
+              ;;
+            verify-approved)
+              [[ "$STAGING_RUN" =~ ^[1-9][0-9]*$ ]] || { echo "A completed staging_run ID is required"; exit 1; }
+              gh api "repos/$GITHUB_REPOSITORY/actions/runs/$STAGING_RUN" |
+                jq -e --arg repo "$GITHUB_REPOSITORY" '.repository.full_name == $repo and .path == ".github/workflows/recover-v0.4.2.yml" and .status == "completed"'
+              ;;
+            *) echo "Unknown recovery phase"; exit 1 ;;
+          esac
+      - name: Require the original successful test and consumer jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git -C release-source rev-parse HEAD)" = "$RELEASE_COMMIT"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RELEASE_RUN" |
+            jq -e --arg commit "$RELEASE_COMMIT" '.head_sha == $commit and .event == "push" and .head_branch == "v0.4.2"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RELEASE_RUN/jobs?per_page=100" |
+            jq -e '[.jobs[] | select(.name == "test" or .name == "bun-package") | select(.conclusion == "success")] | length == 2'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$NATIVE_ARTIFACT" |
+            jq -e --arg commit "$RELEASE_COMMIT" --argjson run "$RELEASE_RUN" '.expired == false and .name == "bun-native-package" and .workflow_run.id == $run and .workflow_run.head_sha == $commit and .digest == "sha256:083b9b3ce0258b65cec3ff41a3acd3c841e12dd3a321493bdcba94437d83f28f"'
+      - uses: actions/download-artifact@v4
+        if: env.RECOVERY_PHASE == 'stage'
+        with:
+          artifact-ids: "15382612356"
+          run-id: "46428349165"
+          github-token: ${{ github.token }}
+          path: out/native
+          merge-multiple: true
+      - name: Pack namespace-corrected site source for staging only
+        if: env.RECOVERY_PHASE == 'stage'
+        run: |
+          set -euo pipefail
+          python3 utils/verify-publication-recovery.py prepare-site release-source out/site-source
+          npm pack ./out/site-source --ignore-scripts --pack-destination out
+      - name: Reuse the exact tarballs from the completed staging run
+        if: env.RECOVERY_PHASE == 'verify-approved'
+        uses: actions/download-artifact@v4
+        with:
+          name: recovery-verified-packages
+          run-id: ${{ inputs.staging_run }}
+          github-token: ${{ github.token }}
+          path: out
+      - name: Verify exact runtime-free recovery tarballs
+        run: |
+          set -euo pipefail
+          python3 utils/verify-publication-recovery.py native out/native/crust-bun.tgz
+          python3 utils/verify-publication-recovery.py site out/lariocpt-crust-site-0.4.2.tgz release-source
+      - uses: actions/upload-artifact@v4
+        with:
+          name: recovery-verified-packages
+          path: |
+            out/native/crust-bun.tgz
+            out/lariocpt-crust-site-0.4.2.tgz
+          if-no-files-found: error
+      - name: Summarize scope
+        run: |
+          echo "Phase: $RECOVERY_PHASE. A successful stage job means AWAITING MAINTAINER APPROVAL, not published." >> "$GITHUB_STEP_SUMMARY"
+          echo "Only runtime-free native and site packages. No compiled/loaded releases, launchers, tag changes, or redistribution approval." >> "$GITHUB_STEP_SUMMARY"
+
+  native-npm:
+    name: Native npm (${{ inputs.phase || 'stage' }})
+    if: github.event_name != 'workflow_dispatch' || inputs.package == 'both' || inputs.package == 'native'
+    needs: verify
+    runs-on: ubuntu-latest
+    concurrency:
+      group: bun-native-npm
+      queue: max
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.15.0"
+          registry-url: https://registry.npmjs.org
+      - name: Install pinned staging-capable npm
+        run: |
+          set -euo pipefail
+          npm install --global npm@12.2.3 --ignore-scripts --no-audit --no-fund
+          test "$(npm --version)" = "12.2.3"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - uses: actions/download-artifact@v4
+        with:
+          name: recovery-verified-packages
+          path: out
+      - run: python3 utils/verify-publication-recovery.py native out/native/crust-bun.tgz
+      - name: Verify npm publisher identity
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm whoami --registry https://registry.npmjs.org
+      - name: Stage native package or verify public bytes after maintainer approval
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: bun --no-env-file --config=/dev/null utils/stage-publication-recovery.ts native out/native/crust-bun.tgz "$RECOVERY_PHASE"
+
+  native-github:
+    if: (github.event_name != 'workflow_dispatch' || inputs.phase == 'stage') && (github.event_name != 'workflow_dispatch' || inputs.package == 'both' || inputs.package == 'native')
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+    concurrency:
+      group: bun-native-mirror
+      queue: max
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          registry-url: https://npm.pkg.github.com
+          scope: "@lariocpt"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - uses: actions/download-artifact@v4
+        with:
+          name: recovery-verified-packages
+          path: out
+      - run: python3 utils/verify-publication-recovery.py native out/native/crust-bun.tgz
+      - name: Inspect existing GitHub package metadata
+        env:
+          NODE_AUTH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          npm view '@lariocpt/crust-bun@0.4.2' --json --registry https://npm.pkg.github.com |
+            jq '{name,version,gitCommit,integrity:.dist.integrity,shasum:.dist.shasum}'
+      - name: Inspect GitHub package visibility
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api users/lariocpt/packages/npm/crust-bun --jq '{name,visibility,html_url,repository:.repository.full_name}'
+      - name: Publish the same native tarball to GitHub Packages
+        env:
+          NODE_AUTH_TOKEN: ${{ github.token }}
+        run: bun --no-env-file --config=/dev/null utils/publish-bun-package.ts out/native/crust-bun.tgz 0.4.2 "$RELEASE_COMMIT" https://npm.pkg.github.com
+      - name: Verify GitHub registry channels
+        env:
+          NODE_AUTH_TOKEN: ${{ github.token }}
+        run: npm dist-tag ls '@lariocpt/crust-bun' --json --registry https://npm.pkg.github.com
+
+  site-npm:
+    name: Site npm (${{ inputs.phase || 'stage' }})
+    if: github.event_name != 'workflow_dispatch' || inputs.package == 'both' || inputs.package == 'site'
+    needs: verify
+    runs-on: ubuntu-latest
+    concurrency:
+      group: site-npm
+      queue: max
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          ref: e162bdd919d3f231775381f9696450bb7fb9020b
+          path: release-source
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.15.0"
+          registry-url: https://registry.npmjs.org
+      - name: Install pinned staging-capable npm
+        run: |
+          set -euo pipefail
+          npm install --global npm@12.2.3 --ignore-scripts --no-audit --no-fund
+          test "$(npm --version)" = "12.2.3"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - uses: actions/download-artifact@v4
+        with:
+          name: recovery-verified-packages
+          path: out
+      - run: python3 utils/verify-publication-recovery.py site out/lariocpt-crust-site-0.4.2.tgz release-source
+      - name: Verify npm publisher identity
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm whoami --registry https://registry.npmjs.org
+      - name: Stage site package or verify public bytes after maintainer approval
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: bun --no-env-file --config=/dev/null utils/stage-publication-recovery.ts site out/lariocpt-crust-site-0.4.2.tgz "$RECOVERY_PHASE"

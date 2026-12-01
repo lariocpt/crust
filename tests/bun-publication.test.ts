@@ -6,7 +6,9 @@ import { isAbsolute, join, relative, resolve } from "node:path";
 import {
   BUN_PACKAGE,
   checkExisting,
+  checkRegistryExisting,
   isMissingVersion,
+  parseRegistryChannels,
   publishBunPackage,
   shouldPromote,
 } from "../utils/publish-bun-package";
@@ -29,6 +31,90 @@ test("publication retries require exact name, version, commit and archive integr
   ]) {
     expect(() => verify(value)).toThrow("refusing replacement");
   }
+});
+
+test("GitHub stripped commit metadata requires exact checksum and embedded identity", async () => {
+  const commit = "a".repeat(40);
+  const manifest = { name: BUN_PACKAGE, version: "0.4.2", gitCommit: commit };
+  const metadata = {
+    name: BUN_PACKAGE,
+    version: "0.4.2",
+    dist: { integrity: "sha512-verified" },
+  };
+  let reads = 0;
+  const readManifest = async () => {
+    reads++;
+    return manifest;
+  };
+  await checkRegistryExisting(
+    metadata,
+    "0.4.2",
+    commit,
+    "sha512-verified",
+    "https://npm.pkg.github.com",
+    readManifest,
+  );
+  expect(reads).toBe(1);
+  for (const value of [
+    { ...metadata, name: "other" },
+    { ...metadata, version: "0.4.1" },
+    { ...metadata, gitCommit: "b".repeat(40) },
+    { ...metadata, dist: { integrity: "sha512-other" } },
+  ]) {
+    reads = 0;
+    await expect(
+      checkRegistryExisting(
+        value,
+        "0.4.2",
+        commit,
+        "sha512-verified",
+        "https://npm.pkg.github.com",
+        readManifest,
+      ),
+    ).rejects.toThrow("refusing replacement");
+    expect(reads).toBe(0);
+  }
+  for (const value of [
+    { ...manifest, name: "other" },
+    { ...manifest, version: "0.4.1" },
+    { ...manifest, gitCommit: "b".repeat(40) },
+    { name: BUN_PACKAGE, version: "0.4.2" },
+  ]) {
+    await expect(
+      checkRegistryExisting(
+        metadata,
+        "0.4.2",
+        commit,
+        "sha512-verified",
+        "https://npm.pkg.github.com",
+        async () => value,
+      ),
+    ).rejects.toThrow("refusing replacement");
+  }
+  reads = 0;
+  await expect(
+    checkRegistryExisting(
+      metadata,
+      "0.4.2",
+      commit,
+      "sha512-verified",
+      "https://registry.npmjs.org",
+      readManifest,
+    ),
+  ).rejects.toThrow("refusing replacement");
+  expect(reads).toBe(0);
+  await expect(
+    checkRegistryExisting(
+      metadata,
+      "0.4.2",
+      commit,
+      "sha512-verified",
+      "https://npm.pkg.github.com",
+      async () => {
+        throw new Error("unreadable archive");
+      },
+    ),
+  ).rejects.toThrow("unreadable archive");
 });
 
 test("registry failures are not mistaken for absent versions", () => {
@@ -183,6 +269,80 @@ test("publisher passes absolute local archive paths to npm on both registries", 
   } finally {
     if (originalToken === undefined) delete process.env.NODE_AUTH_TOKEN;
     else process.env.NODE_AUTH_TOKEN = originalToken;
+  }
+});
+
+test("registry channels accept explicit npm text but reject ambiguous or malformed output", () => {
+  expect(parseRegistryChannels("{}")).toEqual({});
+  expect(parseRegistryChannels('{"latest":"0.4.2"}')).toEqual({ latest: "0.4.2" });
+  expect(
+    parseRegistryChannels("latest: 0.4.2\nnext: 0.4.3-rc.1\nrelease-0.4.2: 0.4.2\n", true),
+  ).toEqual({ latest: "0.4.2", next: "0.4.3-rc.1", "release-0.4.2": "0.4.2" });
+  expect(() => parseRegistryChannels("latest: 0.4.2")).toThrow();
+  for (const invalid of [
+    "",
+    "null",
+    "[]",
+    '"latest"',
+    '{"latest":null}',
+    '{"latest":"garbage"}',
+    "npm warning: unavailable",
+    "latest: 0.4.2\nlatest: 0.4.1",
+    "latest: 0.4.2\nunrecognized output",
+    "latest: 0.4.2 extra",
+    "latest: 01.4.2",
+  ]) {
+    expect(() => parseRegistryChannels(invalid, true)).toThrow();
+  }
+});
+
+test("empty metadata tags require a valid explicit dist-tag lookup before promotion", async () => {
+  const archive = new URL("../LICENSE", import.meta.url).pathname;
+  const original = process.env.NODE_AUTH_TOKEN;
+  process.env.NODE_AUTH_TOKEN = "test-only";
+  try {
+    for (const response of [
+      { code: 0, stdout: "{}", stderr: "" },
+      { code: 0, stdout: '{"latest":"9.0.0"}', stderr: "" },
+      { code: 0, stdout: "release-0.4.2: 0.4.2\n", stderr: "" },
+      { code: 0, stdout: "latest: 9.0.0\nrelease-0.4.2: 0.4.2\n", stderr: "" },
+      { code: 1, stdout: "", stderr: "unauthorized" },
+      { code: 0, stdout: "", stderr: "" },
+      { code: 0, stdout: "null", stderr: "" },
+    ]) {
+      const calls: string[][] = [];
+      const run = publishBunPackage(
+        archive,
+        "0.4.2",
+        "a".repeat(40),
+        "https://npm.pkg.github.com",
+        async (args) => {
+          calls.push(args);
+          if (args[0] === "view" && args[1] === `${BUN_PACKAGE}@0.4.2`) {
+            return { code: 1, stdout: '{"error":{"code":"E404"}}', stderr: "" };
+          }
+          if (args[0] === "dist-tag" && args[1] === "ls") return response;
+          return { code: 0, stdout: "", stderr: "" };
+        },
+      );
+      if (response.code === 0 && response.stdout && response.stdout !== "null") await run;
+      else await expect(run).rejects.toThrow();
+      expect(calls.find((args) => args[0] === "dist-tag" && args[1] === "ls")).toEqual([
+        "dist-tag",
+        "ls",
+        BUN_PACKAGE,
+        "--json",
+        "--registry",
+        "https://npm.pkg.github.com",
+      ]);
+      expect(calls.some((args) => args[0] === "dist-tag" && args[1] === "add")).toBe(
+        response.code === 0 &&
+          (response.stdout === "{}" || response.stdout === "release-0.4.2: 0.4.2\n"),
+      );
+    }
+  } finally {
+    if (original === undefined) delete process.env.NODE_AUTH_TOKEN;
+    else process.env.NODE_AUTH_TOKEN = original;
   }
 });
 

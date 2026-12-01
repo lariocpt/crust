@@ -87,7 +87,7 @@ User fixtures and `init.ts` resolve their own installed packages, including
 transitive dependencies. To use `mongo`, install its optional driver in your
 project with `bun add mongodb`; a missing installed driver fails loudly.
 To enable `crust site build|dev`, install its optional project peer with
-`bun add -d @crust/site`. Native uses the compatible package belonging to
+`bun add -d @lariocpt/crust-site`. Native uses the compatible package belonging to
 the config's project/workspace, including supported hoisted installations.
 Missing, broken or incompatible project dependencies fail without installing.
 
@@ -100,7 +100,7 @@ shell stages to `sh` and does not add Windows support.
 ### Loaded package and archive
 
 `@lariocpt/crust-loaded` includes a private pinned Bun, native CLI,
-`@crust/site`, MongoDB driver and their runtime dependency trees. MongoDB
+`@lariocpt/crust-site`, MongoDB driver and their runtime dependency trees. MongoDB
 itself is not included. Keep the complete platform directory together and
 run `bin/crust`; direct archives require no system Bun, Node or npm.
 Verify the archive against the release's SHA256SUMS before extracting.
@@ -1051,7 +1051,7 @@ mock-server <spec> [-p N]       # serve an OpenAPI spec
 verify-web-links <url|sitemap>  # crawl a site for broken links, anchors, meta
 logs <source>                   # interactive log search over a held stream
 skills <list|install>           # install the embedded agent skills
-site <build|dev> [configFile]   # native/loaded execute; compiled core/mongo redirect to @crust/site
+site <build|dev> [configFile]   # native/loaded execute; compiled core/mongo redirect to @lariocpt/crust-site
 ```
 
 Builtins run in-process. They dispatch when the first token matches a tool
@@ -1378,7 +1378,7 @@ The TS-test ecosystem owns the name `expect`. Crust exports the API name as `exp
 | `mock-server <spec> [-p N] [-b addr] [--stateful] [--state <path\|url>] [--seed <file>] [--validate] [--strict] [--proxy <upstream> [--proxy-timeout ms] [--report path]]` | Boots a `Bun.serve` instance that mocks every operation in an OpenAPI 3.x spec; `--stateful` adds a CRUD layer, `--state` persists it to sqlite/postgres, `--seed` inserts boot data, `--validate` rejects spec-violating requests with 422, `--strict` also enforces literal `additionalProperties: false`, `--proxy` turns it into a validation proxy in front of a real upstream. See [mock-server](#mock-server). |
 | `verify-web-links <url\|sitemap> [-c N] [-t ms] [--fixtures g] [--exclude s]` | Crawls a site from its sitemap (or auto-discovers one from a base URL), verifying every link, anchor and redirect, and diffs Open Graph/meta tags against fixtures. See [verify-web-links](#verify-web-links). |
 | `skills <list\|install> [-g] [-f] [--all] [--select a,b]` | Claude agent skills shipped in the binary. `install` on a terminal asks which ones per scope. See [Agent skills](#agent-skills). |
-| `site <build\|dev> [configFile]` | Native/loaded execute the selected `@crust/site`; compiled core/mongo redirect with nonzero exit. Config defaults to `./site.config.ts`. See [site](#site) for strict project-first selection. |
+| `site <build\|dev> [configFile]` | Native/loaded execute the selected `@lariocpt/crust-site`; compiled core/mongo redirect with nonzero exit. Config defaults to `./site.config.ts`. See [site](#site) for strict project-first selection. |
 | `logs [--buffer N] <source>` | Interactive log searcher: holds a `tail -F`/`procs(...)`/shell-command stream, buffers the last N items, and every typed line is a pipeline fragment run over the buffer then live. See [logs](#logs--interactive-log-searching). |
 | `exit [code]` | Exits crust with optional code (default 0). |
 | `help` | Lists builtins. |
@@ -2762,7 +2762,7 @@ crust site dev ./site.config.ts
 crust site --help
 ```
 
-The compatible installed `@crust/site` belonging to the config's owning
+The compatible installed `@lariocpt/crust-site` belonging to the config's owning
 package/workspace wins, including supported hoisted workspaces. Shell cwd
 does not choose the package. A declared but missing, broken or incompatible
 project installation is an error, **never bundled fallback**. Only loaded
@@ -2779,14 +2779,14 @@ Compiled core and legacy mongo retain an honest redirect (exit 1, help 0).
 The standalone site package is also available under Bun:
 
 ```bash
-bunx @crust/site build ./site.config.ts    # render the site
-bunx @crust/site dev                       # dev server, rebuilds on change
+bunx @lariocpt/crust-site build ./site.config.ts    # render the site
+bunx @lariocpt/crust-site dev                       # dev server, rebuilds on change
 ```
 
 `crust --check 'site build'` validates argument shape, not dependency
 availability or build success. Unknown flags and subcommands are refused.
 Windows support
-means this package, not the binary: `@crust/site` runs under Bun on Windows;
+means this package, not the binary: `@lariocpt/crust-site` runs under Bun on Windows;
 the prebuilt crust binaries stay linux/darwin-only.
 
 ### Built-in functions

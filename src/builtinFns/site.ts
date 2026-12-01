@@ -21,8 +21,8 @@ import { runNativeSite, siteRuntime } from "../siteRuntime";
 /** What `site` prints on a valid invocation — the redirect itself. */
 export const SITE_REDIRECT_HINT =
   "site: site building is not part of the crust binary — the generator ships as the " +
-  "@crust/site package, run under Bun. Install it and run: bunx @crust/site build " +
-  "[site.config.ts] (or bunx @crust/site dev for the dev server)";
+  "@lariocpt/crust-site package, run under Bun. Install it and run: bunx @lariocpt/crust-site build " +
+  "[site.config.ts] (or bunx @lariocpt/crust-site dev for the dev server)";
 
 /** The screen `site --help` prints at parse time (same contract as mongoUsage). */
 export const siteUsage =
@@ -30,9 +30,9 @@ export const siteUsage =
   "  command     build (render the site) or dev (dev server) — the only two subcommands\n" +
   "  configFile  optional site.config.ts (default: ./site.config.ts)\n" +
   "\n" +
-  "  native/loaded execute compatible project @crust/site; only loaded can use\n" +
+  "  native/loaded execute compatible project @lariocpt/crust-site; only loaded can use\n" +
   "  bundled site when no project package is selected. No runtime installs.\n" +
-  "  compiled core/mongo redirect — bunx @crust/site build [configFile]\n";
+  "  compiled core/mongo redirect — bunx @lariocpt/crust-site build [configFile]\n";
 
 /**
  * The stub's CLI spec, also what `crust --check` validates against

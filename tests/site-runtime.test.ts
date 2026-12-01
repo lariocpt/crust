@@ -16,8 +16,8 @@ async function project(): Promise<string> {
 }
 
 async function local(dir: string): Promise<void> {
-  await mkdir(join(dir, "node_modules/@crust"), { recursive: true });
-  await symlink(site, join(dir, "node_modules/@crust/site"), "dir");
+  await mkdir(join(dir, "node_modules/@lariocpt"), { recursive: true });
+  await symlink(site, join(dir, "node_modules/@lariocpt/crust-site"), "dir");
 }
 
 afterEach(async () => {
@@ -49,18 +49,21 @@ test("no selection allows bundled fallback; native without one fails", async () 
 
 test("a declared but missing dependency never falls back", async () => {
   const dir = await project();
-  await Bun.write(join(dir, "package.json"), '{"devDependencies":{"@crust/site":"^0.4.2"}}');
+  await Bun.write(
+    join(dir, "package.json"),
+    '{"devDependencies":{"@lariocpt/crust-site":"^0.4.2"}}',
+  );
   await expect(selectSite(join(dir, "site.config.ts"), site)).rejects.toThrow("not installed");
 });
 
 test("broken symlinks and incompatible packages never fall back", async () => {
   const dir = await project();
-  await mkdir(join(dir, "node_modules/@crust"), { recursive: true });
-  const path = join(dir, "node_modules/@crust/site");
+  await mkdir(join(dir, "node_modules/@lariocpt"), { recursive: true });
+  const path = join(dir, "node_modules/@lariocpt/crust-site");
   await symlink(join(dir, "missing"), path);
   await expect(selectSite(join(dir, "site.config.ts"), site)).rejects.toThrow("broken project");
   await rm(path);
-  await Bun.write(join(path, "package.json"), '{"name":"@crust/site","version":"9.0.0"}');
+  await Bun.write(join(path, "package.json"), '{"name":"@lariocpt/crust-site","version":"9.0.0"}');
   await expect(selectSite(join(dir, "site.config.ts"), site)).rejects.toThrow(
     "incompatible project",
   );
@@ -72,7 +75,7 @@ test("workspace declarations and hoisted package selection are respected", async
   const member = join(dir, "apps/docs");
   await Bun.write(
     join(member, "package.json"),
-    '{"name":"docs","devDependencies":{"@crust/site":"^0.4.2"}}',
+    '{"name":"docs","devDependencies":{"@lariocpt/crust-site":"^0.4.2"}}',
   );
   await Bun.write(join(member, "site.config.ts"), "export default {};");
   await expect(selectSite(join(member, "site.config.ts"), site)).rejects.toThrow("not installed");
@@ -80,7 +83,7 @@ test("workspace declarations and hoisted package selection are respected", async
   expect((await selectSite(join(member, "site.config.ts"), site)).origin).toBe("project");
   await Bun.write(
     join(member, "package.json"),
-    '{"name":"docs","devDependencies":{"@crust/site":"workspace:^0.5.0"}}',
+    '{"name":"docs","devDependencies":{"@lariocpt/crust-site":"workspace:^0.5.0"}}',
   );
   await expect(selectSite(join(member, "site.config.ts"), site)).rejects.toThrow(
     "does not satisfy",
@@ -89,7 +92,7 @@ test("workspace declarations and hoisted package selection are respected", async
 
 test("unsupported Bun requirements fail before executing project code", async () => {
   const dir = await project();
-  const path = join(dir, "node_modules/@crust/site");
+  const path = join(dir, "node_modules/@lariocpt/crust-site");
   await cp(site, path, { recursive: true });
   const pkg = await Bun.file(join(path, "package.json")).json();
   pkg.engines.bun = ">=99";
@@ -99,10 +102,10 @@ test("unsupported Bun requirements fail before executing project code", async ()
 
 test("external config and separate layout share the selected HTML brand via the narrow bridge", async () => {
   const dir = await project();
-  await Bun.write(join(dir, "layout.ts"), 'export {html} from "@crust/site";');
+  await Bun.write(join(dir, "layout.ts"), 'export {html} from "@lariocpt/crust-site";');
   await Bun.write(
     join(dir, "probe.ts"),
-    `import {html} from "@crust/site";
+    `import {html} from "@lariocpt/crust-site";
 import {html as layoutHtml} from "./layout.ts";
 import {isHtml} from ${JSON.stringify(join(site, "src/html.ts"))};
 if (html !== layoutHtml || !isHtml(layoutHtml(["<p>ok</p>"]))) throw new Error("identity lost");
@@ -112,12 +115,16 @@ console.log("shared-brand; private dependencies hidden");`,
   );
   const selected = await selectSite(join(dir, "site.config.ts"), site);
   const result = await withSiteBridge(selected, async (env) => {
-    const child = Bun.spawn([process.execPath, "--no-install", join(dir, "probe.ts")], {
-      cwd: dir,
-      env,
-      stdout: "pipe",
-      stderr: "pipe",
-    });
+    const child = Bun.spawn(
+      [
+        process.execPath,
+        "--no-env-file",
+        "--config=/dev/null",
+        "--no-install",
+        join(dir, "probe.ts"),
+      ],
+      { cwd: dir, env, stdout: "pipe", stderr: "pipe" },
+    );
     const [stdout, stderr, code] = await Promise.all([
       new Response(child.stdout).text(),
       new Response(child.stderr).text(),

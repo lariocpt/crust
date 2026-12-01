@@ -68,7 +68,7 @@ export async function buildLoadedPackage(
   }
   await copyPackage(
     join(root, "packages/site"),
-    join(out, "app/node_modules/@crust/site"),
+    join(out, "app/node_modules/@lariocpt/crust-site"),
     new Set(),
   );
   await copyPackage(packageRoot("mongodb", root), join(out, "app/node_modules/mongodb"), new Set());

@@ -55,10 +55,10 @@ function present(path: string): boolean {
 
 function declaration(manifest: Manifest): string | undefined {
   return (
-    manifest.dependencies?.["@crust/site"] ??
-    manifest.devDependencies?.["@crust/site"] ??
-    manifest.optionalDependencies?.["@crust/site"] ??
-    manifest.peerDependencies?.["@crust/site"]
+    manifest.dependencies?.["@lariocpt/crust-site"] ??
+    manifest.devDependencies?.["@lariocpt/crust-site"] ??
+    manifest.optionalDependencies?.["@lariocpt/crust-site"] ??
+    manifest.peerDependencies?.["@lariocpt/crust-site"]
   );
 }
 
@@ -104,17 +104,19 @@ async function validateSelection(
   try {
     root = realpathSync(path);
   } catch {
-    throw new Error(`site: broken ${origin} @crust/site installation at ${path}; reinstall it`);
+    throw new Error(
+      `site: broken ${origin} @lariocpt/crust-site installation at ${path}; reinstall it`,
+    );
   }
   const pkg = await manifestAt(root);
   const version = pkg?.version ?? "";
   if (
-    pkg?.name !== "@crust/site" ||
+    pkg?.name !== "@lariocpt/crust-site" ||
     !Bun.semver.satisfies(version, "^0.4.2") ||
     pkg.crust?.siteAdapter !== 1
   ) {
     throw new Error(
-      `site: incompatible ${origin} @crust/site ${version || "(unknown version)"}; ` +
+      `site: incompatible ${origin} @lariocpt/crust-site ${version || "(unknown version)"}; ` +
         "requires ^0.4.2 with crust.siteAdapter=1. Update the package; bundled fallback is not used",
     );
   }
@@ -125,18 +127,20 @@ async function validateSelection(
     const constraint = range.replace(/^workspace:/, "");
     if (!Bun.semver.satisfies(version, constraint)) {
       throw new Error(
-        `site: installed @crust/site ${version} does not satisfy ${range}; reinstall it`,
+        `site: installed @lariocpt/crust-site ${version} does not satisfy ${range}; reinstall it`,
       );
     }
   }
   const engine = pkg.engines?.bun ?? ">=1.4";
   if (!Bun.semver.satisfies(Bun.version, engine)) {
-    throw new Error(`site: @crust/site ${version} requires Bun ${engine}; running ${Bun.version}`);
+    throw new Error(
+      `site: @lariocpt/crust-site ${version} requires Bun ${engine}; running ${Bun.version}`,
+    );
   }
   const bin = typeof pkg.bin === "string" ? pkg.bin : pkg.bin?.["crust-site"];
   const cli = bin && resolve(root, bin);
   if (!cli || !existsSync(cli)) {
-    throw new Error(`site: broken ${origin} @crust/site CLI; reinstall it`);
+    throw new Error(`site: broken ${origin} @lariocpt/crust-site CLI; reinstall it`);
   }
   return { root, cli, version, origin };
 }
@@ -148,19 +152,19 @@ export async function selectSite(configFile: string, bundledSite?: string): Prom
   const configDir = dirname(config);
   const { boundary, declarations } = await projectContext(configDir);
   for (let dir = configDir; ; dir = dirname(dir)) {
-    const candidate = join(dir, "node_modules/@crust/site");
+    const candidate = join(dir, "node_modules/@lariocpt/crust-site");
     if (present(candidate)) return validateSelection(candidate, "project", declarations);
     if (dir === boundary || dirname(dir) === dir) break;
   }
   if (declarations.length) {
     throw new Error(
-      "site: project declares @crust/site but it is not installed; install project dependencies. " +
+      "site: project declares @lariocpt/crust-site but it is not installed; install project dependencies. " +
         "Bundled fallback is not used",
     );
   }
   if (bundledSite) return validateSelection(bundledSite, "bundled", []);
   throw new Error(
-    "site: @crust/site is not installed in this project; run bun add -d @crust/site " +
+    "site: @lariocpt/crust-site is not installed in this project; run bun add -d @lariocpt/crust-site " +
       "or use @lariocpt/crust-loaded",
   );
 }
@@ -172,8 +176,8 @@ export async function withSiteBridge<T>(
 ): Promise<T> {
   const bridge = await mkdtemp(join(tmpdir(), "crust-site-api-"));
   try {
-    await mkdir(join(bridge, "@crust"));
-    await symlink(selected.root, join(bridge, "@crust/site"), "dir");
+    await mkdir(join(bridge, "@lariocpt"));
+    await symlink(selected.root, join(bridge, "@lariocpt/crust-site"), "dir");
     return await run({ ...process.env, NODE_PATH: bridge });
   } finally {
     await rm(bridge, { recursive: true, force: true });
@@ -187,14 +191,25 @@ export async function runNativeSite(
 ): Promise<number> {
   const selected = await selectSite(configFile, bundledSite);
   const config = realpathSync(resolve(configFile));
-  process.stderr.write(`site: using ${selected.origin} @crust/site ${selected.version}\n`);
+  process.stderr.write(`site: using ${selected.origin} @lariocpt/crust-site ${selected.version}\n`);
   return withSiteBridge(selected, async (env) => {
-    const child = Bun.spawn([process.execPath, "--no-install", selected.cli, command, config], {
-      env: { ...env, CRUST_SITE_NO_INSTALL: "1" },
-      stdin: "inherit",
-      stdout: "inherit",
-      stderr: "inherit",
-    });
+    const child = Bun.spawn(
+      [
+        process.execPath,
+        "--no-env-file",
+        "--config=/dev/null",
+        "--no-install",
+        selected.cli,
+        command,
+        config,
+      ],
+      {
+        env: { ...env, CRUST_SITE_NO_INSTALL: "1" },
+        stdin: "inherit",
+        stdout: "inherit",
+        stderr: "inherit",
+      },
+    );
     const onInt = (): void => child.kill("SIGINT");
     const onTerm = (): void => child.kill("SIGTERM");
     process.on("SIGINT", onInt);

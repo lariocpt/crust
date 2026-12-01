@@ -71,7 +71,71 @@ export function isMissingVersion(stdout: string): boolean {
   }
 }
 
+export async function checkRegistryExisting(
+  metadata: Parameters<typeof checkExisting>[0],
+  version: string,
+  commit: string,
+  integrity: string,
+  registry: string,
+  readManifest: () => Promise<{ name?: string; version?: string; gitCommit?: string }>,
+): Promise<void> {
+  if (registry === "https://npm.pkg.github.com" && metadata.gitCommit === undefined) {
+    // GitHub strips custom manifest fields. An exact archive digest proves the
+    // registry serves these same bytes; verify their embedded identity too.
+    checkExisting({ ...metadata, gitCommit: commit }, version, commit, integrity);
+    const manifest = await readManifest();
+    checkExisting({ ...manifest, dist: { integrity } }, version, commit, integrity);
+    return;
+  }
+  checkExisting(metadata, version, commit, integrity);
+}
+
+async function readArchiveManifest(archive: string) {
+  // Read only the named member to stdout; never extract files to the worktree.
+  const proc = Bun.spawn(["tar", "-xOzf", archive, "--", "package/package.json"], {
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [stdout, stderr, code] = await Promise.all([
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+    proc.exited,
+  ]);
+  if (code !== 0) throw new Error(`cannot verify archive manifest: ${stderr}`);
+  const manifest = JSON.parse(stdout);
+  if (!manifest || typeof manifest !== "object" || Array.isArray(manifest)) {
+    throw new Error("invalid archive manifest");
+  }
+  return manifest as { name?: string; version?: string; gitCommit?: string };
+}
+
 type NpmRunner = (args: string[]) => Promise<{ stdout: string; stderr: string; code: number }>;
+
+export function parseRegistryChannels(stdout: string, allowText = false): Record<string, string> {
+  let channels: unknown;
+  try {
+    channels = JSON.parse(stdout);
+  } catch {
+    if (!allowText || !stdout.trim()) throw new Error("invalid registry channel map");
+    const parsed: Record<string, string> = Object.create(null);
+    for (const line of stdout.trim().split(/\r?\n/)) {
+      const match = /^([A-Za-z0-9][A-Za-z0-9._-]*): ([^\s]+)$/.exec(line);
+      if (!match || Object.hasOwn(parsed, match[1])) {
+        throw new Error("invalid registry channel map");
+      }
+      parsed[match[1]] = match[2];
+    }
+    channels = parsed;
+  }
+  if (!channels || typeof channels !== "object" || Array.isArray(channels)) {
+    throw new Error("invalid registry channel map");
+  }
+  for (const value of Object.values(channels)) {
+    if (typeof value !== "string") throw new Error("invalid registry channel version");
+    parseVersion(value);
+  }
+  return channels as Record<string, string>;
+}
 
 const runNpm: NpmRunner = async (args) => {
   const proc = Bun.spawn(["npm", ...args], {
@@ -107,7 +171,9 @@ export async function publishBunPackage(
   const integrity = `sha512-${createHash("sha512").update(Buffer.from(bytes)).digest("base64")}`;
   const view = await npm(["view", `${BUN_PACKAGE}@${version}`, "--json", "--registry", registry]);
   if (view.code === 0) {
-    checkExisting(JSON.parse(view.stdout), version, commit, integrity);
+    await checkRegistryExisting(JSON.parse(view.stdout), version, commit, integrity, registry, () =>
+      readArchiveManifest(archivePath),
+    );
     console.log(`Verified existing immutable ${BUN_PACKAGE}@${version} on ${registry}`);
   } else {
     // Authentication, connectivity and malformed responses must never mean "not published".
@@ -129,12 +195,16 @@ export async function publishBunPackage(
   }
   // The caller must serialize this read/compare/write per package and registry.
   const channel = version.includes("-") ? "next" : "latest";
-  const tags = await npm(["view", BUN_PACKAGE, "dist-tags", "--json", "--registry", registry]);
+  let tags = await npm(["view", BUN_PACKAGE, "dist-tags", "--json", "--registry", registry]);
   if (tags.code !== 0) throw new Error(`channel lookup failed: ${tags.stderr || tags.stdout}`);
-  const channels = JSON.parse(tags.stdout);
-  if (!channels || typeof channels !== "object" || Array.isArray(channels)) {
-    throw new Error("invalid registry channel map");
+  // GitHub Packages can omit dist-tags from its package metadata even after
+  // accepting publication. Query the actual dist-tag endpoint in that case.
+  const explicitTags = !tags.stdout.trim();
+  if (explicitTags) {
+    tags = await npm(["dist-tag", "ls", BUN_PACKAGE, "--json", "--registry", registry]);
+    if (tags.code !== 0) throw new Error(`channel lookup failed: ${tags.stderr || tags.stdout}`);
   }
+  const channels = parseRegistryChannels(tags.stdout, explicitTags);
   if (shouldPromote(version, channels[channel])) {
     const promote = await npm([
       "dist-tag",

@@ -1,7 +1,7 @@
 // The docs-example fixture: this is the quickstart site of docs/USAGE.md,
 // mirrored here so the docs gate (scripts/lint-docs.mjs) type-checks it and
 // tests/docs.test.ts builds it end to end. The ONLY difference from the docs
-// fence is the import specifier: users write `from "@crust/site"`; inside the
+// fence is the import specifier: users write `from "@lariocpt/crust-site"`; inside the
 // package the same symbols come from the source next door.
 
 import type { LayoutContext } from "../../../src/index.ts";

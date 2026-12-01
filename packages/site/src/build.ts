@@ -170,7 +170,7 @@ async function loadSiteConfig(configPath: string): Promise<Site> {
         sourcePath: configPath,
         message:
           `the default export of ${JSON.stringify(configPath)} is not a defineSite() result; ` +
-          'the config file must `export default defineSite({ ... })` from "@crust/site"',
+          'the config file must `export default defineSite({ ... })` from "@lariocpt/crust-site"',
       },
     ]);
   }

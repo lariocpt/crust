@@ -32,11 +32,11 @@
     "build": "bun build.ts"
   },
   "peerDependencies": {
-    "@crust/site": "^0.4.2",
+    "@lariocpt/crust-site": "^0.4.2",
     "mongodb": "^7.9.0"
   },
   "peerDependenciesMeta": {
-    "@crust/site": {
+    "@lariocpt/crust-site": {
       "optional": true
     },
     "mongodb": {

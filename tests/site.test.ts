@@ -19,16 +19,19 @@ import { SITE_REDIRECT_HINT } from "../src/builtinFns/site";
 const ENTRY = `${import.meta.dir}/../src/index.ts`;
 
 async function runCli(args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
-  const proc = Bun.spawn(["bun", ENTRY, ...args], {
-    stdin: "ignore",
-    stdout: "pipe",
-    stderr: "pipe",
-    env: {
-      ...process.env,
-      CRUST_CONFIG: "/dev/null",
-      CRUST_GLOBAL_PREFIX: "/tmp/crust-site-stub-no-globals",
+  const proc = Bun.spawn(
+    [process.execPath, "--no-env-file", "--config=/dev/null", ENTRY, ...args],
+    {
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+      env: {
+        ...process.env,
+        CRUST_CONFIG: "/dev/null",
+        CRUST_GLOBAL_PREFIX: "/tmp/crust-site-stub-no-globals",
+      },
     },
-  });
+  );
   const [stdout, stderr] = await Promise.all([
     new Response(proc.stdout).text(),
     new Response(proc.stderr).text(),
@@ -42,7 +45,7 @@ describe("site stub: the redirect is honest", () => {
     const r = await runCli(["site"]);
     expect(r.code).toBe(1);
     expect(r.stderr).toContain(SITE_REDIRECT_HINT);
-    expect(r.stderr).toContain("bunx @crust/site build");
+    expect(r.stderr).toContain("bunx @lariocpt/crust-site build");
   });
 
   test("`site build` exits nonzero and prints the redirect (never 0, never 127)", async () => {
@@ -54,7 +57,7 @@ describe("site stub: the redirect is honest", () => {
   test("`site dev` redirects to the dev server the same way", async () => {
     const r = await runCli(["site", "dev"]);
     expect(r.code).toBe(1);
-    expect(r.stderr).toContain("bunx @crust/site dev");
+    expect(r.stderr).toContain("bunx @lariocpt/crust-site dev");
   });
 
   test("the session dispatch answers identically to the one-shot form", async () => {

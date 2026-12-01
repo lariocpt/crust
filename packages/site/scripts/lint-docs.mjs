@@ -1,4 +1,4 @@
-// The @crust/site docs gate — the TypeScript analogue of `crust --check`.
+// The @lariocpt/crust-site docs gate — the TypeScript analogue of `crust --check`.
 //
 // crust validates its own docs by parsing every documented crust LINE
 // (tests/docs-lint.test.ts). Site examples are TypeScript, not crust lines,
@@ -22,7 +22,7 @@
 // pass by checking nothing.
 //
 // Fence contract: a fence either manages its own imports (any `import`
-// statement) or gets the prelude; `"@crust/site"` resolves through the
+// statement) or gets the prelude; `"@lariocpt/crust-site"` resolves through the
 // generated tsconfig's paths map to src/index.ts, so fences read exactly as
 // a user's files do.
 //
@@ -62,7 +62,7 @@ const PRELUDE = [
   "  BuildError,",
   "  DiagnosticCodes,",
   "  sortDiagnostics,",
-  '} from "@crust/site";',
+  '} from "@lariocpt/crust-site";',
   "import type {",
   "  BuildOptions,",
   "  BuildPage,",
@@ -81,7 +81,7 @@ const PRELUDE = [
   "  Severity,",
   "  Site,",
   "  SiteConfig,",
-  '} from "@crust/site";',
+  '} from "@lariocpt/crust-site";',
 ];
 
 /**
@@ -135,7 +135,7 @@ function tsconfigJson() {
         noFallthroughCasesInSwitch: true,
         types: ["bun-types"],
         baseUrl: PKG,
-        paths: { "@crust/site": ["src/index.ts"] },
+        paths: { "@lariocpt/crust-site": ["src/index.ts"] },
       },
       // The fences, plus the fixture config they document (the tree
       // tests/docs.test.ts builds — the gate compiles against it too).
@@ -147,11 +147,18 @@ function tsconfigJson() {
 }
 
 async function runTsc() {
-  const proc = Bun.spawn(["bun", "x", "tsc", "--noEmit", "-p", TSCONFIG], {
-    cwd: PKG,
-    stdout: "pipe",
-    stderr: "pipe",
-  });
+  const proc = Bun.spawn(
+    [
+      process.execPath,
+      "--no-env-file",
+      `--config=${fileURLToPath(new URL("./empty-bunfig.toml", import.meta.url))}`,
+      fileURLToPath(import.meta.resolve("typescript/bin/tsc")),
+      "--noEmit",
+      "-p",
+      TSCONFIG,
+    ],
+    { cwd: PKG, stdout: "pipe", stderr: "pipe" },
+  );
   const [stdout, stderr, code] = await Promise.all([
     new Response(proc.stdout).text(),
     new Response(proc.stderr).text(),

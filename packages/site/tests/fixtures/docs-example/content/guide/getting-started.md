@@ -1,6 +1,6 @@
 ---
 title: Getting started
-description: How the docs-example fixture builds with bunx @crust/site.
+description: How the docs-example fixture builds with bunx @lariocpt/crust-site.
 ---
 
 ## Install
@@ -9,8 +9,8 @@ Add the package and run the build from the directory that holds
 `site.config.ts`:
 
 ```sh
-bun add -d @crust/site
-bunx @crust/site build
+bun add -d @lariocpt/crust-site
+bunx @lariocpt/crust-site build
 ```
 
 ## What you get

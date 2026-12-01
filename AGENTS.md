@@ -130,7 +130,7 @@ whatever the binary channel published. Publishing npm first ships a package
 that cannot install itself.
 
 Loaded archives must also be available and checksum-verified before their
-wrappers; publish `@crust/site` before dependent editions. Both pipelines
+wrappers; publish `@lariocpt/crust-site` before dependent editions. Both pipelines
 require `utils/release-readiness.ts`: an exact clean approved website commit,
 successful website build/example/link gates (SKIPPED is failure), and reviewed
 hashed Bun redistribution license/source-provision materials. Public builds
@@ -202,7 +202,7 @@ Quick facts about `packages/site`: workspace member of the root `package.json`
 (`packages/*`), own `package.json` and semver, deps are **`markdown-it` +
 `yaml` only**, `engines.bun >= 1.4`, and its tests run inside the root
 `bun test` — no separate command needed. It ships as a plain npm package run
-under Bun (`bunx @crust/site`). Compiled core/mongo retain the redirect;
+under Bun (`bunx @lariocpt/crust-site`). Compiled core/mongo retain the redirect;
 native and loaded execute through the strict site adapter. There is no third
 compiled site variant — see `docs/INTERNAL.md` for packaging and release gates.
 

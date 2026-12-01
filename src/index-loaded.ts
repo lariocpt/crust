@@ -5,5 +5,5 @@ import { setBundledMongo } from "./builtinFns/mongo";
 import { setSiteRuntime } from "./siteRuntime";
 
 setBundledMongo({ MongoClient });
-setSiteRuntime({ bundledSite: join(import.meta.dir, "node_modules/@crust/site") });
+setSiteRuntime({ bundledSite: join(import.meta.dir, "node_modules/@lariocpt/crust-site") });
 await import("./index");

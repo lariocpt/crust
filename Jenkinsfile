@@ -280,8 +280,8 @@ pipeline {
                             set -eu
                             export NPM_CONFIG_USERCONFIG=/w/edition.npmrc
                             version=$(node -p "require(process.argv[1]).version" ./site/package.json)
-                            if npm view "@crust/site@$version" version >/dev/null 2>&1; then
-                                test "$(npm view "@crust/site@$version" crust.siteAdapter)" = 1
+                            if npm view "@lariocpt/crust-site@$version" version >/dev/null 2>&1; then
+                                test "$(npm view "@lariocpt/crust-site@$version" crust.siteAdapter)" = 1
                             else
                                 (cd site && npm publish --access public)
                             fi

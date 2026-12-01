@@ -85,12 +85,12 @@ which bundles the driver.
 
 ## Site builds
 
-`@crust/site` and `mongodb` are optional project peers, not auto-installed
+`@lariocpt/crust-site` and `mongodb` are optional project peers, not auto-installed
 runtime dependencies. To enable site builds, install a compatible local site
 package (`^0.4.2` with adapter contract 1):
 
 ```sh
-bun add -d @crust/site
+bun add -d @lariocpt/crust-site
 crust site build ./site.config.ts
 crust site dev ./site.config.ts
 ```

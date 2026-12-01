@@ -671,7 +671,7 @@ const skillsBuiltin: Builtin = async (rawArgs, _ctx) =>
   await runSkillsTool(splitArgs(rawArgs.trim()));
 
 // `site` is a REDIRECT, not a builder (src/builtinFns/site.ts): the site
-// generator ships as the @crust/site package run under plain Bun, and no
+// generator ships as the @lariocpt/crust-site package run under plain Bun, and no
 // compiled binary can import a site's config from outside its own bundle
 // (measured — AGENTS.md), so every binary carries the stub. It answers with
 // the redirect and a NONZERO exit (never 0: this process does not build
@@ -793,7 +793,7 @@ const builtinSummaries: Record<string, string> = {
   "gen-fixtures": "generate fixture suites from an OpenAPI spec",
   "mock-server": "serve an OpenAPI spec's examples (optionally --stateful)",
   "verify-web-links": "crawl a site from its sitemap and verify every link",
-  site: "redirect to the @crust/site package (bunx @crust/site build|dev)",
+  site: "redirect to the @lariocpt/crust-site package (bunx @lariocpt/crust-site build|dev)",
   logs: "interactive search over a held live log stream",
 };
 

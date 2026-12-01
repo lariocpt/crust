@@ -133,7 +133,7 @@ export const ONE_SHOT_TOOLS: ToolDef[] = [
   {
     name: "crust_run_line",
     description:
-      "Run one crust line (or several separated by newlines) in a fresh `crust -c` child and capture its streams. Pipelines, HTTP verbs, sql, procs(), load and asserts are available. mongo needs the mongo/loaded edition or a native project driver. site build needs native plus a compatible project @crust/site, or loaded; compiled core redirects. Site selection follows the config's project/workspace, not the server cwd. cwd and env apply to THIS call only; no persistent child session. Runtime commands do not install missing optional packages. Nonzero exits are error results with the child's exit code and output.",
+      "Run one crust line (or several separated by newlines) in a fresh `crust -c` child and capture its streams. Pipelines, HTTP verbs, sql, procs(), load and asserts are available. mongo needs the mongo/loaded edition or a native project driver. site build needs native plus a compatible project @lariocpt/crust-site, or loaded; compiled core redirects. Site selection follows the config's project/workspace, not the server cwd. cwd and env apply to THIS call only; no persistent child session. Runtime commands do not install missing optional packages. Nonzero exits are error results with the child's exit code and output.",
     inputSchema: {
       type: "object",
       properties: {
